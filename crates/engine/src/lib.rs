@@ -52,6 +52,17 @@ pub fn localized(en: &'static str, ja: &'static str) -> &'static str {
     if editing_lang().is_some_and(|l| l.starts_with("ja")) { ja } else { en }
 }
 
+/// Whether the environment asks for Japanese, read as the interface reads it
+/// (`deckcraft_ui_egui::i18n::lang_from_env`): `DECKCRAFT_LANGUAGE` when set and not empty, else the
+/// first of `LC_ALL`, `LC_MESSAGES`, `LANG` that is. Hosts without the interface (the CLI) use this
+/// to write the same default text as the interface does.
+pub fn lang_is_japanese(get: impl Fn(&str) -> Option<String>) -> bool {
+    ["DECKCRAFT_LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|name| get(name).filter(|v| !v.is_empty()))
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("ja"))
+}
+
 /// Set [`editing_lang`] (the first call wins: the interface language is fixed per process).
 pub fn set_editing_lang(lang: &str) {
     let _ = EDITING_LANG.set(lang.to_string());

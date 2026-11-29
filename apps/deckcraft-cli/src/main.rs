@@ -25,8 +25,11 @@ macro_rules! outln {
 }
 
 fn main() -> ExitCode {
-    // DECKCRAFT_LANGUAGE=ja writes new automatic dates as the Japanese interface does (2026/11/13).
-    if std::env::var("DECKCRAFT_LANGUAGE").is_ok_and(|l| l.to_ascii_lowercase().starts_with("ja")) {
+    // The interface picks its language from DECKCRAFT_LANGUAGE, then LC_ALL, LC_MESSAGES and LANG
+    // (deckcraft-ui-egui's `i18n::lang_from_env`). The CLI reads the same variables, so a file it
+    // writes under a Japanese locale has the Japanese interface's automatic dates (2026/11/13) and
+    // default text (グラフ タイトル, サマリー) and matches one made in that interface.
+    if deckcraft_engine::lang_is_japanese(|name| std::env::var(name).ok()) {
         deckcraft_engine::set_editing_lang("ja-JP");
     }
     let args: Vec<String> = std::env::args().skip(1).collect();

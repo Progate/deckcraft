@@ -155,9 +155,13 @@ table rows and columns), Slide Size, paragraph indents and tab stops, and the ru
 ## Names written into presentations
 
 With the Japanese interface, text the app itself puts into a presentation is Japanese too:
-a new chart's title (グラフ タイトル), the summary zoom's slide (サマリー) and sections, new
+a new chart's title (グラフ タイトル), axis titles (軸ラベル) and sample series (系列 1, 系列 2…;
+a stock chart's 高値 / 安値 / 終値), the summary zoom's slide (サマリー) and sections, new
 sections (タイトルなしのセクション / 既定のセクション), WordArt's sample (ここに文字を入力) and
-automatic dates (`ja-JP`, 2026/11/13). The CLI does the same with `DECKCRAFT_LANGUAGE=ja`.
+automatic dates (`ja-JP`, 2026/11/13). These come from the engine (`deckcraft_engine::localized`),
+so `deckcraft-cli` and MCP write the same text. The CLI reads the language from the same variables
+as the interface (`DECKCRAFT_LANGUAGE`, then `LC_ALL`, `LC_MESSAGES`, `LANG`), so a file built by
+`DECKCRAFT_LANGUAGE=ja deckcraft-cli` matches one made in the Japanese interface.
 
 ## Contexts
 

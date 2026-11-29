@@ -1252,6 +1252,7 @@ pub fn chart_type(name: &str) -> ChartType {
 fn chart(s: &mut Session, p: &Value) -> Result<Value> {
     let kind = chart_type(str_param(p, "type").unwrap_or("column"));
     let mut c = Chart::sample(kind);
+    localize_sample(&mut c);
     if let Some(cats) = p.get("categories").and_then(Value::as_array) {
         c.categories = cats.iter().map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).collect();
     }
@@ -1272,6 +1273,39 @@ fn chart(s: &mut Session, p: &Value) -> Result<Value> {
     let rect = rect_param(p, "rect").unwrap_or(Xfrm::new(size.width * 0.15, size.height * 0.15, size.width * 0.7, size.height * 0.7));
     let id = add_shape(s, "insert.chart", Shape { xfrm: Some(rect), kind: ShapeKind::Chart(Box::new(c)), ..Default::default() }, true)?;
     Ok(json!({"id": id}))
+}
+
+/// The placeholder title a chart gets (`Chart Title`; PowerPoint's Japanese edition writes
+/// `グラフ タイトル`).
+pub fn chart_title_text() -> &'static str {
+    crate::localized("Chart Title", "グラフ タイトル")
+}
+
+/// The placeholder text of a shown axis title (`Axis Title`; `軸ラベル` in Japanese PowerPoint).
+pub fn axis_title_text() -> &'static str {
+    crate::localized("Axis Title", "軸ラベル")
+}
+
+/// A new chart's sample data in the editing language: the title and the series names
+/// (`Series 1` → `系列 1`, the stock chart's `High`/`Low`/`Close` → `高値`/`安値`/`終値`) as
+/// PowerPoint's Japanese edition writes them, so a chart made from the Japanese interface and
+/// one made by `DECKCRAFT_LANGUAGE=ja deckcraft-cli` are the same file.
+fn localize_sample(c: &mut Chart) {
+    if c.title.is_some() {
+        c.title = Some(chart_title_text().to_string());
+    }
+    for ser in &mut c.series {
+        let name = match ser.name.as_str() {
+            "High" => crate::localized("High", "高値").to_string(),
+            "Low" => crate::localized("Low", "安値").to_string(),
+            "Close" => crate::localized("Close", "終値").to_string(),
+            n => match n.strip_prefix("Series ") {
+                Some(k) => format!("{} {k}", crate::localized("Series", "系列")),
+                None => continue,
+            },
+        };
+        ser.name = name;
+    }
 }
 
 fn media(s: &mut Session, p: &Value, video: bool) -> Result<Value> {
@@ -1908,10 +1942,10 @@ fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         }
         // Axis titles: a string shows the title (PowerPoint's placeholder text when empty), null hides it.
         if let Some(t) = p.get("xAxisTitle") {
-            c.axis_titles.0 = t.as_str().map(|s| if s.is_empty() { "Axis Title".to_string() } else { s.to_string() });
+            c.axis_titles.0 = t.as_str().map(|s| if s.is_empty() { axis_title_text().to_string() } else { s.to_string() });
         }
         if let Some(t) = p.get("yAxisTitle") {
-            c.axis_titles.1 = t.as_str().map(|s| if s.is_empty() { "Axis Title".to_string() } else { s.to_string() });
+            c.axis_titles.1 = t.as_str().map(|s| if s.is_empty() { axis_title_text().to_string() } else { s.to_string() });
         }
         if let Some(v) = str_param(p, "palette") {
             c.palette = v.to_string();
@@ -1980,12 +2014,12 @@ fn chart_quick_layout(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("chart.quickLayout", format!("layout must be 1 to {}", QUICK_LAYOUTS.len())));
     };
     with_chart(s, p, "chart.quickLayout", |c| {
-        c.title = if title { Some(c.title.clone().unwrap_or_else(|| "Chart Title".into())) } else { None };
+        c.title = if title { Some(c.title.clone().unwrap_or_else(|| chart_title_text().into())) } else { None };
         c.legend = legend.map(String::from);
         c.data_labels = labels;
         c.gridlines = grid;
         c.minor_gridlines = false;
-        let keep = |t: &Option<String>| Some(t.clone().unwrap_or_else(|| "Axis Title".into()));
+        let keep = |t: &Option<String>| Some(t.clone().unwrap_or_else(|| axis_title_text().into()));
         c.axis_titles = if axis_titles { (keep(&c.axis_titles.0), keep(&c.axis_titles.1)) } else { (None, None) };
         c.raw = None;
         Ok(())
