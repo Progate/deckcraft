@@ -424,7 +424,7 @@
 	Column chart	縦棒グラフ
 	Columns	段組み
 	Comb	コーム
-	Combine	単純型抜き
+	Combine	型抜き/合成
 	Command Palette	コマンド パレット
 	Comment	コメント
 	Comments	コメント
@@ -1759,7 +1759,7 @@
 	Subscript	下付き
 	Subtle	弱
 	Subtle Effect	グラデーション
-	Subtract	型抜き/合成
+	Subtract	単純型抜き
 	Summary	サマリー
 	Summary Section	サマリー セクション
 	Summary Zoom	サマリー ズーム

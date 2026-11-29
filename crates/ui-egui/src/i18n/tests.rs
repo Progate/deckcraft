@@ -64,3 +64,16 @@ fn placeholders_fill_in_any_order() {
     assert_eq!(fmt("{a} of {b}", &[("b", "2"), ("a", "1")]), "1 of 2");
     assert_eq!(fmt("{a} {missing}", &[("a", "x")]), "x {missing}");
 }
+
+/// Shape Format › Merge Shapes lists PowerPoint's operations in PowerPoint's order and names:
+/// Combine keeps what only one shape covers (型抜き/合成), Subtract cuts the later shapes out of
+/// the first (単純型抜き).
+#[test]
+fn merge_shapes_menu_names_the_operations_as_powerpoint_does() {
+    let ja = Lang::from_code("ja").unwrap();
+    let menu: Vec<(&str, &str)> = deckcraft_engine::cmd::merge::OPS.iter().map(|(op, label)| (*op, tr(ja, label))).collect();
+    assert_eq!(
+        menu,
+        [("union", "接合"), ("combine", "型抜き/合成"), ("fragment", "切り出し"), ("intersect", "重なり抽出"), ("subtract", "単純型抜き")]
+    );
+}
