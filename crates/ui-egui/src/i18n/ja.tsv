@@ -27,9 +27,13 @@
 	3 Columns	3 段組み
 	3 slides per page	3 スライド/ページ
 	3-D	3-D
+	3-D Format	3-D 書式
+	3-D Rotation	3-D 回転
 	4 slides per page	4 スライド/ページ
 	6 slides per page	6 スライド/ページ
 	9 slides per page	9 スライド/ページ
+	[No Sound]	[サウンドなし]
+	[Stop Previous Sound]	[前のサウンドを停止]
 	A fixed copy that keeps its layout on any device	どの環境でもレイアウトが崩れない固定形式のコピー
 	A password is required to modify this presentation.	このプレゼンテーションを変更するにはパスワードが必要です。
 	A photo album holds at most 48 pictures or text boxes	フォト アルバムには画像とテキスト ボックスを 48 個まで入れられます
@@ -132,6 +136,7 @@
 	All items were removed.	すべての項目が削除されました。
 	ALL pictures black and white	すべての図を白黒にする
 	All slides	すべてのスライド
+	All slides on	すべてのスライド (オン)
 	Alt Text	代替テキスト
 	Alt\nText	代替\nテキスト
 	An author has marked this presentation as final to discourage editing.	作成者がこのプレゼンテーションを最終版として設定し、編集されないようにしました。
@@ -189,6 +194,7 @@
 	Arrows at both ends	両端に矢印
 	Artistic\nEffects	アート\n効果
 	As One Object	1 つのオブジェクトとして
+	As:	形式:
 	Attachment	添付ファイル
 	Audio	オーディオ
 	Audio from File…	このコンピューター上のオーディオ…
@@ -239,6 +245,7 @@
 	Beveled Matte, White	角丸四角形、ぼかし
 	Beveled Oval, Black	楕円、面取り、黒
 	Black	黒
+	Black on	黒 (オン)
 	Black Pen	ペン: 黒
 	Blank	白紙
 	Blank Presentation	新しいプレゼンテーション
@@ -298,6 +305,7 @@
 	Callout: Bent Line with No Border	吹き出し: 折線 (枠なし)
 	Callout: Double Bent Line	吹き出し: 2 つ折線
 	Callout: Double Bent Line with Accent Bar	吹き出し: 強調線付き 2 つ折線
+	Callout: Double Bent Line with Border and Accent Bar	吹き出し: 強調線付き 2 つ折線 (枠付き)
 	Callout: Double Bent Line with No Border	吹き出し: 2 つ折線 (枠なし)
 	Callout: Down Arrow	吹き出し: 下矢印
 	Callout: Left Arrow	吹き出し: 左矢印
@@ -332,6 +340,7 @@
 	Change Case	文字種の変換
 	Change Colors	色の変更
 	Change File Type	ファイルの種類の変更
+	Change Layout	レイアウトの変更
 	Change Picture	図の変更
 	Change Picture…	図の変更…
 	Change Shape	図形の変更
@@ -415,6 +424,7 @@
 	Column chart	縦棒グラフ
 	Columns	段組み
 	Comb	コーム
+	Combine	型抜き/合成
 	Command Palette	コマンド パレット
 	Comment	コメント
 	Comments	コメント
@@ -430,7 +440,9 @@
 	Complementary Color	補色
 	Compound Frame, Black	複雑な枠、黒
 	Compound type	一重線/多重線
+	Compress	圧縮
 	Compress Pictures	図の圧縮
+	Compression options	圧縮オプション
 	Connector: Curved	コネクタ: 曲線
 	Connector: Elbow	コネクタ: カギ線
 	Connector: Elbow (one bend)	コネクタ: カギ線 (1 か所で曲がる)
@@ -463,6 +475,7 @@
 	Cover	カバー
 	Create	作成
 	Create a PDF Document	PDF ドキュメントの作成
+	Create Graphic	グラフィックの作成
 	Create Handouts	配布資料の作成
 	Create New Theme Colors	新しい配色パターンの作成
 	Create New Theme Fonts	新しいテーマのフォント パターンの作成
@@ -477,6 +490,7 @@
 	Crush	クラッシュ
 	Cube	直方体
 	Currency	通貨
+	Current Frame	現在の画像
 	Curtains	カーテン
 	Curved Square	曲線の四角形
 	Custom	ユーザー設定
@@ -621,12 +635,14 @@
 	Duration:	期間:
 	Duration: {s} s	長さ: {s} 秒
 	Dynamic Content	ダイナミック コンテンツ
+	E-mail (96 ppi): minimise document size for sharing	電子メール用 (96 ppi): 共有用にドキュメントのサイズを最小限にします
 	Edit	編集
 	Edit Alt Text…	代替テキストを編集…
 	Edit Anyway	編集する
 	Edit Header & Footer	ヘッダーとフッターの編集
 	Edit Photo Album…	フォト アルバムの編集…
 	Edit Points	頂点の編集
+	Edit SmartArt Text	SmartArt のテキストの編集
 	Edit Text	テキストの編集
 	Edit the data: first row = series names, first column = categories.	データを編集します。1 行目が系列名、1 列目が項目です。
 	Edit Titles…	タイトルの編集…
@@ -764,6 +780,7 @@
 	Football	フットボール
 	Footer	フッター
 	Footers	フッター
+	For rectangles and rounded rectangles	四角形と角丸四角形で使えます
 	Foreground	前景
 	Forest	フォレスト
 	Format	書式のコピー/貼り付け
@@ -777,6 +794,7 @@
 	Format\nBackground	背景の\n書式設定
 	Format\nPane	書式\nウィンドウ
 	Fracture	破砕
+	Fragment	切り出し
 	Frame	フレーム
 	Frame shape	枠の形状
 	Frame Slides	スライドに枠を付けて印刷する
@@ -853,6 +871,7 @@
 	Hanging	ぶら下げ
 	Harbor	ハーバー
 	Hard-to-read text contrast	読みにくい文字のコントラスト
+	HD (330 ppi): good quality for high-definition displays	HD (330 ppi): 高解像度 (HD) ディスプレイで良好な品質
 	Header	ヘッダー
 	Header &\nFooter	ヘッダーと\nフッター
 	Header and Footer	ヘッダーとフッター
@@ -951,6 +970,7 @@
 	Inspects the presentation for slides that are hidden in the slide show.	スライド ショーで非表示に設定されたスライドを検査します。
 	Intense Effect	光沢 (強)
 	Interface size	画面の表示サイズ
+	Intersect	重なり抽出
 	Inverted Pyramid	逆ピラミッド
 	Isosceles Triangle	二等辺三角形
 	Italic	斜体
@@ -1037,6 +1057,7 @@
 	Lock aspect ratio	縦横比を固定する
 	Long Dash	長破線
 	Long Dash Dot	長鎖線
+	Look up	検索
 	Loop continuously until 'Esc'	Esc キーが押されるまで繰り返す
 	Loop de Loop	ループ
 	Loop forever	繰り返す
@@ -1300,6 +1321,7 @@
 	Picture Styles	図のスタイル
 	Picture with Caption	タイトル付きの図
 	Pictures	画像
+	Pictures are already at or below that resolution	図はすでにその解像度以下です
 	Pictures in album	アルバム内の図
 	Pie	円
 	Pie chart	円グラフ
@@ -1334,6 +1356,8 @@
 	Position	位置
 	Position Objects	オブジェクトの位置
 	Post	投稿
+	Poster Frame	表示画像
+	Poster\nFrame	表示\n画像
 	Powder	パウダー
 	PowerPoint Presentation (*.pptx)	PowerPoint プレゼンテーション (*.pptx)
 	PowerPoint Presentation (.pptx)	PowerPoint プレゼンテーション (.pptx)
@@ -1362,6 +1386,7 @@
 	Previous Page	前のページ
 	Previous Slide	前のスライド
 	Print	印刷
+	Print (220 ppi): excellent quality on most printers and screens	印刷用 (220 ppi): ほとんどのプリンターと画面で優れた品質
 	Print All Slides	すべてのスライドを印刷
 	Print Current Slide	現在のスライドを印刷
 	Print Hidden Slides	非表示スライドを印刷する
@@ -1371,6 +1396,7 @@
 	Print…	印刷…
 	Process	手順
 	Product Information	製品情報
+	Program:	プログラム:
 	Promote	レベル上げ
 	Properties	プロパティ
 	Protect Presentation	プレゼンテーションの保護
@@ -1438,6 +1464,7 @@
 	Remove More (looser)	削除する範囲を広げる
 	Remove Section	セクションの削除
 	Remove Section & Slides	セクションとスライドの削除
+	Remove Shape	図形の削除
 	Remove stop	分岐点を削除
 	Remove the picture style	図のスタイルを解除します
 	Remove\nBackground	背景の\n削除
@@ -1471,6 +1498,7 @@
 	Reset Style	スタイルのリセット
 	Reset to Defaults	既定値に戻す
 	Resize shape to fit text	テキストに合わせて図形のサイズを調整する
+	Resolution	解像度
 	Resolve	解決
 	Resume	再開
 	Reuse Slides	スライドの再利用
@@ -1541,6 +1569,7 @@
 	Search commands (⇧⌘P)	コマンドの検索 (⇧⌘P)
 	Search commands…	コマンドを検索…
 	Search for a file	ファイルを検索
+	Search for a word	単語を検索
 	Search for themes and templates	テーマとテンプレートを検索
 	Search icons	アイコンを検索
 	Seconds per slide:	スライドごとの秒数:
@@ -1554,6 +1583,7 @@
 	Select a picture to rotate it or change brightness and contrast	図を選ぶと、回転や明るさとコントラストを変更できます
 	Select a shape to format it.	図形を選ぶと書式を設定できます。
 	Select a SmartArt graphic to edit its text.	SmartArt グラフィックを選ぶと文字を編集できます。
+	Select a word on the slide, or type one above.	スライドの単語を選ぶか、上の欄に入力します。
 	Select All	すべて選択
 	Select an object on the slide and add an animation from the Animations tab.	スライド上のオブジェクトを選び、[アニメーション] タブからアニメーションを追加してください。
 	Selection	選択
@@ -1608,6 +1638,7 @@
 	Size	サイズ
 	Size & Properties	サイズとプロパティ
 	Size (% of text):	サイズ (テキストに対する %):
+	size (pt)	サイズ (pt)
 	Size and Position	サイズと位置
 	Size and Position…	サイズと位置…
 	Size:	サイズ:
@@ -1644,6 +1675,7 @@
 	SmartArt Design	SmartArt のデザイン
 	SmartArt Styles	SmartArt のスタイル
 	Smiley Face	スマイル
+	Smooth Corners	角の丸み
 	Smooth Point	頂点で線を滑らかにする
 	Smoothly	スムーズ
 	Smoothly From Left	スムーズ (左から)
@@ -1703,6 +1735,7 @@
 	Star: 7 Points	星: 7 pt
 	Star: 8 Points	星: 8 pt
 	Stars and Banners	星とリボン
+	Start a conversation	スレッドを開始
 	Start After Previous	直前の動作の後
 	Start at:	開始:
 	Start Automatically	自動的に開始
@@ -1726,6 +1759,7 @@
 	Subscript	下付き
 	Subtle	弱
 	Subtle Effect	グラデーション
+	Subtract	単純型抜き
 	Summary	サマリー
 	Summary Section	サマリー セクション
 	Summary Zoom	サマリー ズーム
@@ -1863,11 +1897,13 @@
 	Underline	下線
 	Undo	元に戻す
 	Ungroup	グループ解除
+	Union	接合
 	Unlock	ロック解除
 	Untitled Section	タイトルなしのセクション
 	Update	更新
 	Update automatically	自動的に更新する
 	UPPERCASE	すべて大文字にする
+	URL…	URL…
 	Use Destination Theme	貼り付け先のテーマを使用
 	Use Timings	タイミングを使用
 	Use timings, if present	保存済みのタイミング
@@ -1902,11 +1938,13 @@
 	Warp	形状
 	Wave	波線
 	Wavy	波線
+	Web (150 ppi): good for web pages and projectors	Web (150 ppi): Web ページやプロジェクターに適しています
 	Web Page or File	ファイル、Web ページ
 	Wedge	ウェッジ
 	Weight	太さ
 	Wheel	ホイール
 	White	白
+	White on	白 (オン)
 	White Outline	白枠
 	Wide	広い
 	Widescreen (16:9)	ワイド画面 (16:9)

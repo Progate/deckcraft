@@ -3439,6 +3439,23 @@ fn playback(app: &mut SlideApp, ui: &mut Ui) {
         }
         big(app, ui, Icon::TrimMedia, "Trim", "app.dialog", json!({"id": "trim"}));
     });
+    // PowerPoint keeps Poster Frame on the Video Format tab (Adjust); DeckCraft has no such tab, so
+    // the menu sits with the other video controls here. Reset goes back to the first frame, the
+    // poster a video gets when it is inserted.
+    group(ui, |ui| {
+        let video = m.as_ref().is_some_and(|x| x.video);
+        let r = big_button(ui, Icon::Picture, "Poster\nFrame", video).on_hover_text(tl!("Poster Frame"));
+        egui::Popup::menu(&r).show(|ui| {
+            if ui.button(tl!("Current Frame")).clicked() {
+                run(app, "media.posterFrame", json!({}));
+                ui.close();
+            }
+            if ui.button(tl!("Reset")).clicked() {
+                run(app, "media.posterFrame", json!({"ms": 0}));
+                ui.close();
+            }
+        });
+    });
     group(ui, |ui| {
         rows(ui, |ui| {
             let mut auto = m.as_ref().is_some_and(|x| x.autoplay);

@@ -4072,3 +4072,15 @@ fn a_shape_in_front_of_edited_text_takes_the_click() {
     let st = s.doc().unwrap();
     assert!(st.selection.text.as_ref().is_none_or(|t| t.shape.0 as u64 != tb), "the click on the member in front left the text: {:?}", st.selection);
 }
+
+#[test]
+fn the_cli_reads_the_language_as_the_interface_does() {
+    let env = |vars: &'static [(&'static str, &'static str)]| move |name: &str| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string());
+    assert!(crate::lang_is_japanese(env(&[("DECKCRAFT_LANGUAGE", "ja")])));
+    assert!(crate::lang_is_japanese(env(&[("LANG", "ja_JP.UTF-8")])));
+    assert!(!crate::lang_is_japanese(env(&[])));
+    assert!(!crate::lang_is_japanese(env(&[("LANG", "C.UTF-8")])));
+    assert!(!crate::lang_is_japanese(env(&[("DECKCRAFT_LANGUAGE", "en"), ("LANG", "ja_JP.UTF-8")])), "DECKCRAFT_LANGUAGE wins");
+    assert!(!crate::lang_is_japanese(env(&[("LC_ALL", "C"), ("LANG", "ja_JP.UTF-8")])), "POSIX precedence");
+    assert!(crate::lang_is_japanese(env(&[("LC_ALL", ""), ("LANG", "ja")])), "empty variables are skipped");
+}
