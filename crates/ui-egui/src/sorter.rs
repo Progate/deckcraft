@@ -237,7 +237,12 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
                     p.text(
                         pos2(img.max.x, img.max.y + 12.0),
                         Align2::RIGHT_CENTER,
-                        crate::i18n::t(&(format!("★ {}", tr.kind))),
+                        // The gallery's name for the transition (Fade, Push), translated; the
+                        // saved id (`fade`) only for a kind the gallery doesn't list.
+                        format!(
+                            "★ {}",
+                            deckcraft_model::anim::TRANSITIONS.iter().find(|t| t.0 == tr.kind).map_or(tr.kind.as_str(), |t| crate::i18n::t(t.1))
+                        ),
                         theme::font(10.5),
                         t.text_faint,
                     );
