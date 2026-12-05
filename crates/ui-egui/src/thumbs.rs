@@ -96,6 +96,15 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
         let (row, resp) = ui.allocate_exact_size(vec2(width, th + 16.0), Sense::click_and_drag());
         let img = crate::textures::device_pixel_rect(Rect::from_min_size(pos2(row.min.x + 30.0, row.min.y + 6.0), vec2(tw, th)), ppp);
         rects.push((i, row));
+        // Home/End などで選んだスライドが欄の外に出たままだと、どれを選んだか見えない。
+        // 選択が変わったフレームだけ scroll_to_rect(row, None) で最小限動かす（毎フレームだと手でスクロールできなくなる）
+        if i == cur {
+            let key = egui::Id::new("thumbs-scrolled-to");
+            if ui.data(|d| d.get_temp::<usize>(key)) != Some(cur) {
+                ui.scroll_to_rect(row, None);
+                ui.data_mut(|d| d.insert_temp(key, cur));
+            }
+        }
         let p = ui.painter();
         let id = doc.slides.get(i).map(|s| s.id);
         let selected = i == cur || id.is_some_and(|id| multi.contains(&id));

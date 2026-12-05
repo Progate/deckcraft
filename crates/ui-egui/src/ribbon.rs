@@ -1930,7 +1930,11 @@ fn option_label(o: &str) -> String {
 
 pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &str)) {
     let t = Tokens::get(p.ctx());
-    let pic = Rect::from_min_size(r.min + vec2(4.0, 2.0), vec2(r.width() - 8.0, r.height() - 18.0));
+    // 日本語の名前（「ランダム ストライプ」など）は 1 行だとタイルの幅に収まらず両端が切れる。
+    // layout で幅に折り返し、2 行になった分だけ上の絵を低くする
+    let name = p.layout(crate::i18n::tc("effect", label).to_string(), theme::font(10.0), t.text, r.width());
+    let label_h = name.size().y.max(12.0);
+    let pic = Rect::from_min_size(r.min + vec2(4.0, 2.0), vec2(r.width() - 8.0, (r.height() - label_h - 6.0).max(8.0)));
     let blue = Color32::from_rgb(0x2E, 0x6F, 0xD8);
     let light = Color32::from_rgb(0xBF, 0xD4, 0xF5);
     p.rect_filled(pic, CornerRadius::same(2), light);
@@ -1993,7 +1997,7 @@ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &st
         }
     }
     p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, Color32::from_rgb(0x9B, 0xB4, 0xDB)), egui::StrokeKind::Inside);
-    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, crate::i18n::tc("effect", label), theme::font(10.0), t.text);
+    p.galley(pos2(r.center().x - name.size().x / 2.0, r.max.y - label_h - 1.0), name, t.text);
 }
 
 // ---------- Animations ----------
