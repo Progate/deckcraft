@@ -91,11 +91,7 @@ struct Prefetch {
 
 /// Render worker threads; none on wasm (→ `textures::threads`).
 fn render_threads() -> u16 {
-    if cfg!(target_arch = "wasm32") {
-        0
-    } else {
-        std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0)
-    }
+    if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -411,11 +407,7 @@ fn quad_mesh(tex: Option<egui::TextureId>, rect: Rect, l: &Layer, color: Color32
 /// Render the backgrounds and contents of a transition's two slides into textures, once.
 fn part_textures(ctx: &egui::Context, doc: &Presentation, from: Option<usize>, to: usize, size: (u32, u32)) -> [Option<TextureHandle>; 4] {
     use deckcraft_render::SlidePart;
-    let threads = if cfg!(target_arch = "wasm32") {
-        0
-    } else {
-        std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0)
-    };
+    let threads = if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) };
     let opts = RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), size: Some(size), threads, ..Default::default() };
     let tex = |i: usize, part: SlidePart, name: &str| {
         let img = deckcraft_render::render_slide_part(doc, i, part, &opts);
@@ -778,11 +770,8 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         };
         if let (Some((from, m)), Some(tr)) = (morph, show.trans.as_mut()) {
             let f = |id: ShapeId| ShapeState { opacity: m.opacity_of(id), ..Default::default() };
-            let threads = if cfg!(target_arch = "wasm32") {
-                0
-            } else {
-                std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0)
-            };
+            let threads =
+                if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) };
             let opts =
                 RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), size: Some(size), state: Some(&f), threads, ..Default::default() };
             let text: Vec<deckcraft_render::TextMorph> = m
@@ -968,7 +957,7 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
         painter.text(
             pos2(bar.min.x + 14.0, bar.center().y),
             Align2::LEFT_CENTER,
-            format!("Slide {} of {}", show.state.slide + 1, doc.slides.len()),
+            crate::i18n::fmt(tl!("Slide {n} of {total}"), &[("n", &(show.state.slide + 1).to_string()), ("total", &(doc.slides.len()).to_string())]),
             theme::font(12.0),
             Color32::from_gray(200),
         );
@@ -1792,9 +1781,12 @@ fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &Presentation, no
                     ui.label(egui::RichText::new(crate::i18n::t(&(clock.clone()))).size(16.0).color(Color32::from_gray(200)));
                     ui.add_space(20.0);
                     ui.label(
-                        egui::RichText::new(crate::i18n::t(&(format!("Slide {} of {}", cur + 1, doc.slides.len()))))
-                            .size(16.0)
-                            .color(Color32::from_gray(200)),
+                        egui::RichText::new(crate::i18n::fmt(
+                            tl!("Slide {n} of {total}"),
+                            &[("n", &(cur + 1).to_string()), ("total", &(doc.slides.len()).to_string())],
+                        ))
+                        .size(16.0)
+                        .color(Color32::from_gray(200)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if button(ui, "End Show").clicked() {
