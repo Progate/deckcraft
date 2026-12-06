@@ -926,6 +926,18 @@ fn overlays(app: &mut SlideApp, ui: &Ui, painter: &egui::Painter, xf: Xf, t: &To
             .map(|q| xf.to_screen(f.affine * q));
         poly(painter, pts, Stroke::new(2.0, t.accent));
     }
+    // Selected table cells (dragged across, Shift+click, Shift+arrows): shaded like selected text.
+    if let Some((id, a, b)) = st.selection.cells
+        && let Some(sh) = st.shape(id)
+        && let Some(f) = deckcraft_engine::cmd::table::table_frame(st, sh)
+    {
+        let (r0, r1, c0, c1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+        for (_, _, cr) in f.cells.iter().filter(|(r, c, _)| (r0..=r1).contains(r) && (c0..=c1).contains(c)) {
+            let pts = [Point::new(cr.x0, cr.y0), Point::new(cr.x1, cr.y0), Point::new(cr.x1, cr.y1), Point::new(cr.x0, cr.y1)]
+                .map(|q| xf.to_screen(f.affine * q));
+            painter.add(egui::Shape::convex_polygon(pts.to_vec(), t.text_selection, Stroke::NONE));
+        }
+    }
     // Smart guides, marquee, previews.
     for g in &app.session.tool.guides {
         let (a, b) =

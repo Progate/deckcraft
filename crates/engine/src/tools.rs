@@ -192,6 +192,16 @@ enum Drag {
     TextSelect {
         shape: ShapeId,
     },
+    /// Pressed inside table `id` in cell `anchor`: dragging into another cell selects the cells
+    /// between (`Selection::cells`), dragging back into `anchor` returns to `text` (the text
+    /// selection the drag started from, if any). A release without leaving `anchor` is a click:
+    /// `click` puts the caret there as `Drag::Move`'s `enter_text` does.
+    Cells {
+        id: ShapeId,
+        anchor: (usize, usize),
+        text: Option<TextSel>,
+        click: Option<(ShapeId, Point)>,
+    },
     /// Dragging a table border: the right edge of column `index`, or the bottom edge of row
     /// `index`. `start` is the table-local press point, `size` the column's width or the row's
     /// drawn height then, `frame` where the table was drawn.
@@ -551,6 +561,17 @@ impl Session {
             }
             ToolKind::Select => {}
         }
+        // Shift+click in another cell of the table being edited (or whose cells are selected)
+        // selects the cells from the edited cell to the clicked one, as in PowerPoint.
+        if mods.shift
+            && let Some((id, anchor, text)) = self.cell_anchor()
+            && let Some(cell) = self.table_cell_near(id, p).filter(|c| *c != anchor || text.is_none())
+            && self.hit_test(p, tol).is_some_and(|h| matches!(h, Hit::Shape { id: hid, .. } if hid == id))
+        {
+            self.select_cell_range(id, anchor, cell)?;
+            self.tool.drag = Some(Drag::Cells { id, anchor, text, click: None });
+            return Ok(json!({"cells": [[anchor.0, anchor.1], [cell.0, cell.1]]}));
+        }
         // Clicking inside the text being edited moves the caret / starts a text selection.
         if let Some((shape, pos)) = self.place_caret(p, tol, mods.shift)? {
             self.tool.drag = Some(Drag::TextSelect { shape });
@@ -669,7 +690,13 @@ impl Session {
                     sel.cells = None;
                 })?;
                 let duplicate = mods.alt && origs.len() == ids.len();
-                self.tool.drag = Some(Drag::Move { ids, start: p, origs, moved: false, duplicate, enter_text });
+                // A press inside a table's cells selects cells when dragged (the table moves from its
+                // edge), as in PowerPoint; without this a drag across cells moved the whole table.
+                let anchor = if table && !toggle { self.table_cell_inside(id, p, tol) } else { None };
+                self.tool.drag = Some(match anchor {
+                    Some(anchor) => Drag::Cells { id, anchor, text: None, click: enter_text },
+                    None => Drag::Move { ids, start: p, origs, moved: false, duplicate, enter_text },
+                });
                 // Format Painter applies on click.
                 if self.painter.is_some() && !toggle {
                     let _ = self.execute("format.painterApply", &json!({"ids": [id]}));
@@ -910,7 +937,17 @@ impl Session {
                 self.tool.preview = Some(x);
             }
             Drag::TextSelect { shape } => {
-                // The selection stays in the shape or table cell where it started.
+                // In a table, leaving the cell where the drag started selects cells instead of text.
+                let from_cell = self.doc()?.selection.text.as_ref().filter(|t| t.shape == shape).and_then(|t| t.cell.map(|c| (c, t.clone())));
+                if let Some((anchor, text)) = from_cell
+                    && let Some(cell) = self.table_cell_near(shape, p)
+                    && cell != anchor
+                {
+                    self.select_cell_range(shape, anchor, cell)?;
+                    self.tool.drag = Some(Drag::Cells { id: shape, anchor, text: Some(text), click: None });
+                    return Ok(Value::Null);
+                }
+                // Otherwise the selection stays in the shape or table cell where it started.
                 let st = self.doc()?;
                 if let Some(t) = st.selection.text.as_ref().filter(|t| t.shape == shape) {
                     let pos = cmd::text::text_pos_at(st, t, p);
@@ -919,6 +956,28 @@ impl Session {
                             t.caret = pos;
                         }
                     })?;
+                }
+            }
+            Drag::Cells { id, anchor, text, click } => {
+                let Some(cell) = self.table_cell_near(id, p) else { return Ok(Value::Null) };
+                let ranged = self.doc()?.selection.cells;
+                if cell == anchor {
+                    // Back in the starting cell: the text selection the drag began with, if any.
+                    if ranged.is_some() {
+                        self.select(|_, sel| {
+                            sel.cells = None;
+                            if text.is_some() {
+                                sel.text.clone_from(&text);
+                            }
+                        })?;
+                    }
+                } else {
+                    if ranged != Some((id, anchor, cell)) {
+                        self.select_cell_range(id, anchor, cell)?;
+                    }
+                    if click.is_some() {
+                        self.tool.drag = Some(Drag::Cells { id, anchor, text, click: None });
+                    }
                 }
             }
             Drag::TableBorder { id, column, index, start, size, frame, moved } => {
@@ -995,7 +1054,7 @@ impl Session {
                     self.execute("guide.move", &json!({"index": index, "pos": pos}))?
                 };
             }
-            Some(Drag::Move { moved: false, enter_text: Some((id, at)), .. }) => {
+            Some(Drag::Move { moved: false, enter_text: Some((id, at)), .. } | Drag::Cells { click: Some((id, at)), .. }) => {
                 // Plain click on text: caret at the click (in a table, in the clicked cell).
                 if self.edit_text_at(id, at)? {
                     out = json!({"editing": id});
@@ -1128,7 +1187,7 @@ impl Session {
             return Ok(Value::Null);
         }
         // The double-click's second press started a click (caret on release): this replaces it.
-        if matches!(self.tool.drag, Some(Drag::Move { moved: false, .. })) {
+        if matches!(self.tool.drag, Some(Drag::Move { moved: false, .. } | Drag::Cells { click: Some(_), .. })) {
             self.tool.drag = None;
         }
         // In the text being edited: select the word double-clicked.
@@ -1294,6 +1353,44 @@ impl Session {
         };
         self.execute("text.edit", &params)?;
         Ok(true)
+    }
+
+    /// Where a cell range would start from: the table whose cells are selected (from the range's
+    /// first cell), or the table cell being edited (with that text selection).
+    fn cell_anchor(&self) -> Option<(ShapeId, (usize, usize), Option<TextSel>)> {
+        let st = self.doc().ok()?;
+        if let Some((id, a, _)) = st.selection.cells {
+            return Some((id, a, None));
+        }
+        let t = st.selection.text.as_ref().filter(|t| !t.notes)?;
+        Some((t.shape, t.cell?, Some(t.clone())))
+    }
+
+    /// The visible cell of table `id` nearest slide point `p` (points outside go to the edge cell).
+    fn table_cell_near(&self, id: ShapeId, p: Point) -> Option<(usize, usize)> {
+        let st = self.doc().ok()?;
+        let f = st.shape(id).and_then(|sh| cmd::table::table_frame(st, sh))?;
+        f.cell_at(f.local(p))
+    }
+
+    /// The cell of table `id` under `p` when `p` is inside the table, short of the band along its
+    /// edge (`EditZone::Frame`) that moves the table.
+    fn table_cell_inside(&self, id: ShapeId, p: Point, tol: f64) -> Option<(usize, usize)> {
+        let st = self.doc().ok()?;
+        let sh = st.shape(id)?;
+        let f = cmd::table::table_frame(st, sh)?;
+        let x = Xfrm::new(0.0, 0.0, f.width(), f.height());
+        let local = f.local(p);
+        (edit_zone(&x, local, tol) == EditZone::Inside).then(|| f.cell_at(local)).flatten()
+    }
+
+    /// Select cells `a`…`b` (any corners) of table `id`; text editing ends.
+    fn select_cell_range(&mut self, id: ShapeId, a: (usize, usize), b: (usize, usize)) -> Result<()> {
+        self.select(|_, sel| {
+            sel.cells = Some((id, a, b));
+            sel.shapes = vec![id];
+            sel.text = None;
+        })
     }
 
     /// Press on a table border: dragging it resizes the column or row. Editing a cell of the
