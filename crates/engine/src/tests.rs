@@ -4166,3 +4166,33 @@ fn the_cli_reads_the_language_as_the_interface_does() {
     assert!(!crate::lang_is_japanese(env(&[("LC_ALL", "C"), ("LANG", "ja_JP.UTF-8")])), "POSIX precedence");
     assert!(crate::lang_is_japanese(env(&[("LC_ALL", ""), ("LANG", "ja")])), "empty variables are skipped");
 }
+
+/// QA ppt-l3-painter-replace: the Format Painter copies a theme colour as the theme reference
+/// (`schemeClr accent1`), not as the RGB it draws as, and the saved .pptx keeps it.
+#[test]
+fn format_painter_keeps_theme_colours_through_pptx() {
+    let mut s = session();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let ins = |s: &mut Session, y: f64, text: &str| {
+        s.execute("insert.textBox", &json!({"rect": [100.0, y, 200.0, 40.0], "text": text})).unwrap()["id"].as_u64().unwrap()
+    };
+    let a = ins(&mut s, 100.0, "Model");
+    let b = ins(&mut s, 200.0, "Target");
+    s.execute("edit.select", &json!({"ids": [a]})).unwrap();
+    s.execute("format.color", &json!({"color": "accent1"})).unwrap();
+    s.execute("format.bold", &json!({})).unwrap();
+    s.execute("format.painter", &json!({"sticky": true})).unwrap();
+    s.execute("edit.select", &json!({"ids": [b]})).unwrap();
+    s.execute("format.painterApply", &json!({"ids": [b]})).unwrap();
+    let run = |s: &Session, id: u64| s.doc().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap().text.as_ref().unwrap().paragraphs[0].runs[0].props.clone();
+    let accent1 = Some(deckcraft_model::Fill::solid(deckcraft_model::ColorRef::scheme(deckcraft_color::SchemeSlot::Accent1)));
+    assert_eq!(run(&s, b).fill, accent1, "the theme reference, not its RGB");
+    let path = std::env::temp_dir().join(format!("deckcraft-painter-{}.pptx", std::process::id()));
+    s.execute("file.saveAs", &json!({"path": path.to_string_lossy(), "format": "pptx"})).unwrap();
+    let mut s2 = session();
+    s2.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+    let st = s2.doc().unwrap();
+    let target = st.doc.slides.iter().flat_map(|x| &x.shapes).find(|x| x.text.as_ref().is_some_and(|t| t.text() == "Target")).unwrap();
+    assert_eq!(target.text.as_ref().unwrap().paragraphs[0].runs[0].props.fill, accent1);
+    let _ = std::fs::remove_file(&path);
+}
