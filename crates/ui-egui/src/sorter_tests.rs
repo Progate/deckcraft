@@ -169,3 +169,106 @@ fn dragging_a_section_moves_it_and_keeps_it_collapsed() {
     let (beta, alpha) = (h.get_by_label("Beta").rect(), h.get_by_label("Alpha").rect());
     assert!(beta.top() < alpha.top());
 }
+
+fn keys(h: &mut Harness<'_, SlideApp>, key: egui::Key, modifiers: egui::Modifiers) {
+    h.event(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+    h.event(egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers });
+    h.run_steps(2);
+}
+
+fn type_text(h: &mut Harness<'_, SlideApp>, text: &str) {
+    h.event(egui::Event::Text(text.into()));
+    h.run_steps(2);
+}
+
+/// Each slide's title and body lines as (level, text).
+fn outline_of(h: &Harness<'_, SlideApp>) -> Vec<(String, Vec<(u8, String)>)> {
+    let doc = &h.state().session.active().unwrap().doc;
+    doc.slides
+        .iter()
+        .map(|s| {
+            let body = s
+                .shapes
+                .iter()
+                .find(|x| !x.ph_type().is_some_and(|k| k.is_title()))
+                .and_then(|x| x.text.as_ref())
+                .map(|t| t.paragraphs.iter().filter(|p| !p.is_empty()).map(|p| (p.level, p.text())).collect())
+                .unwrap_or_default();
+            (s.title(), body)
+        })
+        .collect()
+}
+
+/// QA ppt-l2-outline-view: in the body of a slide that isn't the current one, Enter then Tab
+/// demotes the new line, and Shift+Tab on a first-level line makes it a slide. Tab used to fail
+/// with "invalid parameters for text.set: no such shape" (the text went to the current slide).
+#[test]
+fn outline_tab_and_shift_tab_work_on_a_slide_that_is_not_current() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "First"})).unwrap();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "Second"})).unwrap();
+    s.execute("slide.go", &json!({"index": 0})).unwrap();
+    let mut app = SlideApp::new(s, Services::default());
+    app.ui.view = crate::ViewMode::Outline;
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    let doc = h.state().session.active().unwrap().doc.clone();
+    let slide = &doc.slides[2];
+    let body = slide.shapes.iter().find(|x| !x.ph_type().is_some_and(|k| k.is_title())).unwrap();
+    h.ctx.memory_mut(|m| m.request_focus(egui::Id::new(("ol-body", slide.id.0, body.id.0))));
+    h.run_steps(3);
+    type_text(&mut h, "Point");
+    keys(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    keys(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    type_text(&mut h, "Detail");
+    keys(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&mut h, "Schedule");
+    keys(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    h.run_steps(3);
+    assert!(h.state().status.as_ref().is_none_or(|(m, _)| !m.contains("no such shape")), "{:?}", h.state().status);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 4, "{outline:?}");
+    assert_eq!(outline[2], ("Second".to_string(), vec![(0, "Point".to_string()), (1, "Detail".to_string())]));
+    assert_eq!(outline[3].0, "Schedule");
+}
+
+/// Enter after a title makes a slide; Tab on its empty title demotes it into the previous slide's
+/// text and the caret stays on that line, so what is typed next lands there.
+#[test]
+fn outline_tab_on_a_new_title_keeps_typing_in_the_previous_slide() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "titleAndContent", "title": "First"})).unwrap();
+    let mut app = SlideApp::new(s, Services::default());
+    app.ui.view = crate::ViewMode::Outline;
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    let slide = h.state().session.active().unwrap().doc.slides[1].clone();
+    h.ctx.memory_mut(|m| m.request_focus(egui::Id::new(("ol-title", slide.id.0))));
+    h.run_steps(3);
+    keys(&mut h, egui::Key::End, egui::Modifiers::NONE);
+    keys(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(outline_of(&h).len(), 3, "Enter after the title makes a slide");
+    keys(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    h.run_steps(3);
+    type_text(&mut h, "Point");
+    // The outline writes a line to the slide when its editor loses the focus.
+    let focused = h.ctx.memory(|m| m.focused()).expect("the caret went on to the previous slide's text");
+    h.ctx.memory_mut(|m| m.surrender_focus(focused));
+    h.run_steps(3);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 2, "{outline:?}");
+    assert_eq!(outline[1], ("First".to_string(), vec![(0, "Point".to_string())]));
+}

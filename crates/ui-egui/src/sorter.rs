@@ -522,11 +522,26 @@ fn take_focus_request(ui: &Ui, id: u32) -> bool {
     false
 }
 
+/// `text.set` on shape `id` of slide `i`. `text.set` acts on the current slide, and an editor of the
+/// outline can have the focus while another slide is current (focus given without a click, a
+/// slide chosen elsewhere): Tab there failed with "no such shape" and the line was lost.
+fn set_outline_text(app: &mut SlideApp, i: usize, id: u32, text: &str, outline: bool) {
+    if app.session.active().is_some_and(|d| d.selection.slide != i) {
+        let _ = app.run("slide.go", json!({"index": i}));
+    }
+    let mut p = json!({"id": id, "text": text});
+    if outline {
+        p["outline"] = json!(true);
+    }
+    let _ = app.run("text.set", p);
+}
+
 /// Tab on slide `i`'s title: the slide becomes text at the end of the previous slide's body
-/// (its title as a first-level line, its text one level deeper) and is deleted.
-fn demote_slide(app: &mut SlideApp, i: usize, title: &str) {
-    let Some(doc) = app.session.active().map(|d| d.doc.clone()) else { return };
-    let (Some(prev), Some(this)) = (doc.slides.get(i - 1), doc.slides.get(i)) else { return };
+/// (its title as a first-level line, its text one level deeper) and is deleted. Returns the
+/// editor of that body and where the demoted line ends, for the caret to go on typing there.
+fn demote_slide(app: &mut SlideApp, i: usize, title: &str) -> Option<(egui::Id, usize)> {
+    let doc = app.session.active().map(|d| d.doc.clone())?;
+    let (prev, this) = (doc.slides.get(i.checked_sub(1)?)?, doc.slides.get(i)?);
     let body_of = |s: &deckcraft_model::Slide| {
         s.shapes.iter().find(|x| matches!(x.ph_type(), Some(deckcraft_model::PhType::Body | deckcraft_model::PhType::Obj))).map(|x| {
             let text = x.text.as_ref().map(|tb| {
@@ -535,14 +550,15 @@ fn demote_slide(app: &mut SlideApp, i: usize, title: &str) {
             (x.id.0, text.unwrap_or_default())
         })
     };
-    let Some((prev_body, mut lines)) = body_of(prev) else { return };
+    let (prev_body, mut lines) = body_of(prev)?;
     lines.push(title.to_string());
+    let caret = lines.iter().map(|l| l.chars().count() + 1).sum::<usize>().saturating_sub(1);
     if let Some((_, own)) = body_of(this) {
         lines.extend(own.into_iter().map(|l| format!("\t{l}")));
     }
-    let _ = app.run("slide.go", json!({"index": i - 1}));
-    let _ = app.run("text.set", json!({"id": prev_body, "text": lines.join("\n"), "outline": true}));
+    set_outline_text(app, i - 1, prev_body, &lines.join("\n"), true);
     let _ = app.run("slide.delete", json!({"index": i}));
+    Some((egui::Id::new(("ol-body", prev.id.0, prev_body)), caret))
 }
 
 /// One slide in the outline: number, title editor, then its other text.
@@ -557,12 +573,18 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
         let mut v: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_else(|| cur_title.clone()));
         // Tab on a title demotes the slide into the previous one's text, as in PowerPoint.
         let focused = ui.memory(|m| m.has_focus(id));
+        // Shift+Tab on a title does nothing (a slide is already the top level); it is taken
+        // first because `consume_key` would read it as a plain Tab and demote the slide.
+        let _promote = focused && ui.input_mut(|inp| inp.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
         let demote = focused && i > 0 && ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
-        let resp = ui.add(egui::TextEdit::singleline(&mut v).id(id).font(theme::bold(14.0)).frame(egui::Frame::NONE).desired_width(f32::INFINITY));
+        // `lock_focus`: Tab demotes the slide here instead of moving egui's focus to the next widget.
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut v).id(id).font(theme::bold(14.0)).frame(egui::Frame::NONE).desired_width(f32::INFINITY).lock_focus(true),
+        );
         if take_focus_request(ui, s.id.0) {
             resp.request_focus();
         }
-        if resp.gained_focus() {
+        if resp.has_focus() && cur != i {
             let _ = app.run("slide.go", json!({"index": i}));
         }
         let enter = resp.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter));
@@ -579,10 +601,14 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
             && v != cur_title
             && let Some(tid) = title_shape
         {
-            let _ = app.run("text.set", json!({"id": tid, "text": v}));
+            set_outline_text(app, i, tid, &v, false);
         }
         if demote {
-            demote_slide(app, i, &v);
+            // The caret follows the line into the previous slide's text, as in PowerPoint; the
+            // title's editor goes away with its slide and typing would go nowhere.
+            if let Some(target) = demote_slide(app, i, &v) {
+                ui.data_mut(|d| d.insert_temp(egui::Id::new("ol-focus-body"), target));
+            }
         } else if enter {
             // Enter after a title: a new slide below, its title ready to type.
             if let Ok(r) = app.session.execute("slide.new", &json!({"at": i + 1, "layout": "titleAndContent", "title": rest})) {
@@ -611,8 +637,10 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
         // Tab / Shift+Tab change the level of the caret's line; Shift+Tab on a first-level line
         // makes it a slide of its own (with the lines after it), as in PowerPoint's outline.
         if ui.memory(|m| m.has_focus(id)) {
-            let tab = ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
+            // Shift+Tab first: `consume_key` ignores an extra Shift, so asking for a plain Tab first
+            // took Shift+Tab too and demoted the line it should promote.
             let back = ui.input_mut(|inp| inp.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab));
+            let tab = ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, egui::Key::Tab));
             if tab || back {
                 let caret = egui::TextEdit::load_state(ui.ctx(), id).and_then(|st| st.cursor.char_range()).map_or(0, |r| r.primary.index.0);
                 let mut lines: Vec<String> = v.split('\n').map(String::from).collect();
@@ -622,7 +650,7 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
                     let rest: Vec<String> = lines.split_off(line);
                     let title = rest.first().cloned().unwrap_or_default();
                     let body = rest.iter().skip(1).map(|l| l.strip_prefix('\t').unwrap_or(l).to_string()).collect::<Vec<_>>().join("\n");
-                    let _ = app.run("text.set", json!({"id": sh.id.0, "text": lines.join("\n"), "outline": true}));
+                    set_outline_text(app, i, sh.id.0, &lines.join("\n"), true);
                     if let Ok(r) = app.session.execute("slide.new", &json!({"at": i + 1, "layout": "titleAndContent", "title": title, "body": body}))
                     {
                         request_focus(ui, r.get("id").and_then(serde_json::Value::as_u64));
@@ -639,7 +667,7 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
                     }
                 }
                 v = lines.join("\n");
-                let _ = app.run("text.set", json!({"id": sh.id.0, "text": v, "outline": true}));
+                set_outline_text(app, i, sh.id.0, &v, true);
                 let moved = if tab { caret + 1 } else { caret.saturating_sub(1) };
                 if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), id) {
                     st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(moved))));
@@ -649,12 +677,27 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &deck
         }
         ui.horizontal(|ui| {
             ui.add_space(36.0);
-            let resp = ui.add(egui::TextEdit::multiline(&mut v).id(id).frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(1));
-            if resp.gained_focus() {
+            // `lock_focus`: Tab and Shift+Tab change the line's level here; egui would also move
+            // the focus to the next widget, and the next line typed went nowhere.
+            let resp = ui
+                .add(egui::TextEdit::multiline(&mut v).id(id).frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(1).lock_focus(true));
+            // A slide demoted into this text asked for the caret at the end of its line.
+            let pending = egui::Id::new("ol-focus-body");
+            if let Some((want, caret)) = ui.data(|d| d.get_temp::<(egui::Id, usize)>(pending))
+                && want == id
+            {
+                ui.data_mut(|d| d.remove::<(egui::Id, usize)>(pending));
+                resp.request_focus();
+                let mut st = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(caret))));
+                st.store(ui.ctx(), id);
+            }
+            // The slide being typed in is the current one, however the editor got the focus.
+            if resp.has_focus() && cur != i {
                 let _ = app.run("slide.go", json!({"index": i}));
             }
             if resp.lost_focus() && v != cur_text {
-                let _ = app.run("text.set", json!({"id": sh.id.0, "text": v, "outline": true}));
+                set_outline_text(app, i, sh.id.0, &v, true);
             }
             if !resp.has_focus() {
                 ui.data_mut(|d| d.remove::<String>(id));
