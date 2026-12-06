@@ -4184,7 +4184,9 @@ fn format_painter_keeps_theme_colours_through_pptx() {
     s.execute("format.painter", &json!({"sticky": true})).unwrap();
     s.execute("edit.select", &json!({"ids": [b]})).unwrap();
     s.execute("format.painterApply", &json!({"ids": [b]})).unwrap();
-    let run = |s: &Session, id: u64| s.doc().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap().text.as_ref().unwrap().paragraphs[0].runs[0].props.clone();
+    let run = |s: &Session, id: u64| {
+        s.doc().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap().text.as_ref().unwrap().paragraphs[0].runs[0].props.clone()
+    };
     let accent1 = Some(deckcraft_model::Fill::solid(deckcraft_model::ColorRef::scheme(deckcraft_color::SchemeSlot::Accent1)));
     assert_eq!(run(&s, b).fill, accent1, "the theme reference, not its RGB");
     let path = std::env::temp_dir().join(format!("deckcraft-painter-{}.pptx", std::process::id()));

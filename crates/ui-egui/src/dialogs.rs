@@ -29,6 +29,20 @@ impl Dialog {
     }
 }
 
+/// One Accessibility Checker finding as shown: the issue is translated on its own (the whole line
+/// was looked up as one string, so it stayed English), then the contrast and the shape's name.
+fn accessibility_line(item: &Value) -> String {
+    let slide = item.get("slide").and_then(Value::as_u64).unwrap_or(0).saturating_add(1);
+    let mut issue = crate::i18n::t(item.get("issue").and_then(Value::as_str).unwrap_or("")).to_string();
+    if let Some(r) = item.get("contrast").and_then(Value::as_f64) {
+        issue.push_str(&format!(" ({r:.1}:1)"));
+    }
+    let name = item.get("name").and_then(Value::as_str).map(|n| format!(" — {n}")).unwrap_or_default();
+    crate::i18n::fmt(tl!("Slide {n}: {issue}"), &[("n", &slide.to_string()), ("issue", &format!("{issue}{name}"))])
+}
+
+/// Height of the Chart Data dialog's table (it scrolls past this).
+const CHART_DATA_HEIGHT: f32 = 240.0;
 fn title(id: &str) -> &'static str {
     match id {
         "table" => "Insert Table",
@@ -1803,8 +1817,14 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 })
                 .unwrap_or_default();
             ui.label(tl!("How would you describe this object and its context to someone who is blind or has low vision?"));
+            let first = !d.fields.contains_key("text");
             let mut v = d.get("text", &cur);
-            ui.add(egui::TextEdit::multiline(&mut v).desired_rows(4).desired_width(340.0));
+            // A box as big as PowerPoint's, with the caret in it from the start: the small one was
+            // easy to miss, and a click beside it left the description empty.
+            let r = ui.add(egui::TextEdit::multiline(&mut v).desired_rows(6).desired_width(440.0).min_size(vec2(440.0, 120.0)));
+            if first {
+                r.request_focus();
+            }
             d.fields.insert("text".into(), v.clone());
             let deco = check(ui, d, "Mark as decorative", "deco", deco_now);
             let (ok, cancel) = buttons(ui, "OK");
@@ -2214,14 +2234,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                 for item in &list {
                     ui.horizontal(|ui| {
-                        ui.label(crate::i18n::t(
-                            &(format!(
-                                "Slide {}: {}{}",
-                                item.get("slide").and_then(Value::as_u64).unwrap_or(0) + 1,
-                                item.get("issue").and_then(Value::as_str).unwrap_or(""),
-                                item.get("name").and_then(Value::as_str).map(|n| format!(" — {n}")).unwrap_or_default()
-                            )),
-                        ));
+                        ui.label(accessibility_line(item));
                         if ui.small_button(tl!("Go to")).clicked() {
                             let _ = app.run("slide.go", json!({"index": item.get("slide").cloned().unwrap_or_default()}));
                             if let Some(id) = item.get("shape") {
@@ -2328,24 +2341,28 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 .unwrap_or_else(|| (0..c.categories.len()).map(Some).collect());
             let mut drop_col = None;
             let mut drop_row = None;
-            egui::Grid::new("chartdata").striped(true).show(ui, |ui| {
-                // Delete buttons over each series column.
-                ui.label("");
-                for k in 0..cols.len() {
-                    if ui.small_button("×").on_hover_text(tl!("Delete Series")).clicked() {
-                        drop_col = Some(k);
-                    }
-                }
-                ui.end_row();
-                for (ri, row) in grid.iter_mut().enumerate() {
-                    for cell in row.iter_mut() {
-                        ui.add(egui::TextEdit::singleline(cell).desired_width(70.0));
-                    }
-                    if ri > 0 && ui.small_button("×").on_hover_text(tl!("Delete Category")).clicked() {
-                        drop_row = Some(ri);
+            // A fixed-height table that scrolls: growing with each row moved OK and Cancel down
+            // under the pointer every time a row was added.
+            egui::ScrollArea::both().id_salt("chartdata-scroll").auto_shrink([true, false]).max_height(CHART_DATA_HEIGHT).show(ui, |ui| {
+                egui::Grid::new("chartdata").striped(true).show(ui, |ui| {
+                    // Delete buttons over each series column.
+                    ui.label("");
+                    for k in 0..cols.len() {
+                        if ui.small_button("×").on_hover_text(tl!("Delete Series")).clicked() {
+                            drop_col = Some(k);
+                        }
                     }
                     ui.end_row();
-                }
+                    for (ri, row) in grid.iter_mut().enumerate() {
+                        for cell in row.iter_mut() {
+                            ui.add(egui::TextEdit::singleline(cell).desired_width(70.0));
+                        }
+                        if ri > 0 && ui.small_button("×").on_hover_text(tl!("Delete Category")).clicked() {
+                            drop_row = Some(ri);
+                        }
+                        ui.end_row();
+                    }
+                });
             });
             if let Some(k) = drop_col.filter(|_| cols.len() > 1) {
                 for r in grid.iter_mut() {
@@ -3769,6 +3786,84 @@ mod tests {
         let mut h = link(Action::Url { url: address.into() }, tip);
         h.highlight_click = tip == "glow";
         h
+    }
+
+    /// QA: the Alt Text box has the caret when the dialog opens, so typing lands there at once.
+    #[test]
+    fn alt_text_dialog_types_into_its_box_straight_away() {
+        use egui::vec2;
+        use egui_kittest::kittest::Queryable as _;
+        use serde_json::json;
+
+        use crate::SlideApp;
+        let mut session = deckcraft_engine::Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        let id = session.execute("shape.insert", &json!({"preset": "rect", "rect": [50, 50, 100, 100]})).unwrap()["id"].as_u64().unwrap();
+        session.execute("edit.select", &json!({"ids": [id]})).unwrap();
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1400.0, 1000.0)).build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            SlideApp::new(session, crate::Services::default()),
+        );
+        harness.run_steps(2);
+        harness.state_mut().run("app.dialog", json!({"id": "altText"})).unwrap();
+        harness.run_steps(3);
+        harness.event(egui::Event::Text("A red square".into()));
+        harness.run_steps(2);
+        harness.get_by_label("OK").click();
+        harness.run_steps(2);
+        let st = harness.state().session.active().unwrap();
+        assert_eq!(st.shape(deckcraft_model::ShapeId(id as u32)).unwrap().descr, "A red square");
+    }
+
+    /// QA: the Accessibility Checker's findings read in Japanese in the Japanese interface.
+    #[test]
+    fn accessibility_findings_are_translated() {
+        use serde_json::json;
+        crate::i18n::set_current(crate::i18n::Lang::from_code("ja").unwrap());
+        let alt = super::accessibility_line(&json!({"slide": 1, "shape": 3, "name": "Picture 2", "issue": "Missing alternative text"}));
+        let contrast = super::accessibility_line(&json!({"slide": 0, "issue": "Hard-to-read text contrast", "contrast": 2.04}));
+        let title = super::accessibility_line(&json!({"slide": 2, "issue": "Missing slide title"}));
+        crate::i18n::set_current(crate::i18n::Lang::EN);
+        assert_eq!(alt, "スライド 2: 代替テキストがありません — Picture 2");
+        assert_eq!(contrast, "スライド 1: 読みにくい文字のコントラスト (2.0:1)");
+        assert_eq!(title, "スライド 3: スライド タイトルがありません");
+        assert_eq!(super::accessibility_line(&json!({"slide": 0, "issue": "Missing slide title"})), "Slide 1: Missing slide title");
+    }
+
+    /// QA: adding rows in the Chart Data dialog keeps OK where it was (it moved down each time).
+    #[test]
+    fn chart_data_ok_stays_put_as_rows_are_added() {
+        use egui::vec2;
+        use egui_kittest::kittest::Queryable as _;
+        use serde_json::json;
+
+        use crate::SlideApp;
+        let mut session = deckcraft_engine::Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        session.execute("insert.chart", &json!({})).unwrap();
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1400.0, 1000.0)).build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            SlideApp::new(session, crate::Services::default()),
+        );
+        harness.run_steps(2);
+        harness.state_mut().run("app.dialog", json!({"id": "chartData"})).unwrap();
+        harness.run_steps(3);
+        let ok = |h: &egui_kittest::Harness<'_, SlideApp>| h.get_by_label("OK").rect();
+        let first = ok(&harness);
+        for _ in 0..6 {
+            harness.get_by_label("+ Row").click();
+            harness.run_steps(3);
+            assert!((ok(&harness).min.y - first.min.y).abs() < 1.0, "OK moved from {first:?} to {:?}", ok(&harness));
+        }
+        harness.get_by_label("OK").click();
+        harness.run_steps(2);
+        assert!(harness.state().dialog.is_none());
     }
 
     /// The Export… dialog (Animated GIF) shows the GIF options and exports through `file.export` (#171).
