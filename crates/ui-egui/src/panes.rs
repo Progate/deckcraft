@@ -902,7 +902,9 @@ fn three_d_options(app: &mut SlideApp, ui: &mut Ui, id: u32, raw: Option<&str>) 
 
 fn background(app: &mut SlideApp, ui: &mut Ui) {
     let sc = scheme(app);
-    let bg = app.session.active().and_then(|d| d.current_slide().and_then(|s| s.background.clone()));
+    // In Slide Master view the pane edits the master or layout shown (as `design.background`
+    // does): reading the current slide's background there hid the colour picker of a solid fill.
+    let bg = app.session.active().and_then(|d| deckcraft_engine::cmd::design::background_of(&d.doc, &d.selection, None));
     let fill = match &bg {
         Some(deckcraft_model::Background::Fill { fill }) => Some(fill.clone()),
         _ => None,

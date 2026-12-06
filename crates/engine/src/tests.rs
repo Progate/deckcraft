@@ -724,9 +724,8 @@ fn clicks_while_editing_a_cell_move_the_caret_between_cells() {
     s.pointer(tev(PointerKind::Up, 600.0, p11.y)).unwrap();
     let t = text_sel(&s).unwrap();
     assert_eq!((t.cell, t.ordered()), (Some((0, 1)), ((0, 6), (0, 11))));
-    // Shift+click in another cell starts a new caret there instead of extending across cells.
-    let shift = Mods { shift: true, ..Default::default() };
-    s.pointer(PointerEvent { mods: shift, ..tev(PointerKind::Down, 150.0, 165.0) }).unwrap();
+    // A plain click in another cell starts a new caret there.
+    s.pointer(tev(PointerKind::Down, 150.0, 165.0)).unwrap();
     s.pointer(tev(PointerKind::Up, 150.0, 165.0)).unwrap();
     let t = text_sel(&s).unwrap();
     assert_eq!((t.cell, t.is_range()), (Some((1, 0)), false));
@@ -752,13 +751,96 @@ fn a_click_in_a_selected_table_enters_the_clicked_cell() {
     s.pointer(tev(PointerKind::Up, p.x, p.y)).unwrap();
     let t = text_sel(&s).unwrap();
     assert_eq!((t.cell, t.caret), (Some((1, 1)), (0, 6)), "caret at the click");
-    // Dragging a selected table still moves it.
+    // Dragging a selected table by its edge moves it (inside, a drag selects cells).
     s.execute("text.exit", &json!({})).unwrap();
-    s.pointer(tev(PointerKind::Down, 150.0, 120.0)).unwrap();
-    s.pointer(tev(PointerKind::Drag, 170.0, 130.0)).unwrap();
-    s.pointer(tev(PointerKind::Up, 170.0, 130.0)).unwrap();
+    s.pointer(tev(PointerKind::Down, 101.0, 120.0)).unwrap();
+    s.pointer(tev(PointerKind::Drag, 121.0, 130.0)).unwrap();
+    s.pointer(tev(PointerKind::Up, 121.0, 130.0)).unwrap();
     assert!(text_sel(&s).is_none());
     assert_ne!(s.doc().unwrap().shape(id).unwrap().xfrm.unwrap().x, 100.0);
+}
+
+fn selected_cells(s: &Session) -> Option<(deckcraft_model::ShapeId, (usize, usize), (usize, usize))> {
+    s.doc().unwrap().selection.cells
+}
+
+/// Dragging across the cells of an unselected table selects them, and Merge Cells merges them
+/// (QA ppt-l6-cells: "drag over the two cells, then Merge Cells").
+#[test]
+fn dragging_across_cells_selects_them_for_merge() {
+    let mut s = session();
+    let id = table_at(&mut s, &[100.0, 100.0, 100.0], json!([["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]]));
+    s.pointer(tev(PointerKind::Down, 150.0, 160.0)).unwrap();
+    s.pointer(tev(PointerKind::Drag, 152.0, 175.0)).unwrap();
+    assert_eq!(selected_cells(&s), None, "still inside the first cell");
+    s.pointer(tev(PointerKind::Drag, 150.0, 200.0)).unwrap();
+    s.pointer(tev(PointerKind::Up, 150.0, 200.0)).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (1, 0), (2, 0))));
+    assert_eq!(s.doc().unwrap().shape(id).unwrap().xfrm.unwrap().x, 100.0, "the table stays put");
+    assert!(text_sel(&s).is_none());
+    s.execute("table.merge", &json!({})).unwrap();
+    let t = table_of(&s, id);
+    assert_eq!(t.cell(1, 0).unwrap().row_span, 2);
+    // Dragging back into the starting cell drops the range.
+    s.pointer(tev(PointerKind::Down, 250.0, 120.0)).unwrap();
+    s.pointer(tev(PointerKind::Drag, 350.0, 120.0)).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 1), (0, 2))));
+    s.pointer(tev(PointerKind::Drag, 250.0, 125.0)).unwrap();
+    s.pointer(tev(PointerKind::Up, 250.0, 125.0)).unwrap();
+    assert_eq!(selected_cells(&s), None);
+}
+
+/// A drag that starts in the text of a cell being edited turns into a cell range once it
+/// leaves the cell; paragraph formatting and the fill then apply to those cells only
+/// (QA ppt-l6-clean-table: right-align ten cells, fill a row's three cells).
+#[test]
+fn dragging_from_an_edited_cell_selects_cells_for_formatting() {
+    let mut s = session();
+    let id = table_at(&mut s, &[100.0, 100.0, 100.0], json!([["a", "b", "c"], ["d", "e", "f"]]));
+    s.execute("text.edit", &json!({"id": id, "cell": [0, 1]})).unwrap();
+    s.pointer(tev(PointerKind::Down, 250.0, 120.0)).unwrap();
+    s.pointer(tev(PointerKind::Drag, 260.0, 121.0)).unwrap();
+    assert!(text_sel(&s).is_some(), "a drag inside the cell selects text");
+    s.pointer(tev(PointerKind::Drag, 390.0, 170.0)).unwrap();
+    s.pointer(tev(PointerKind::Up, 390.0, 170.0)).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 1), (1, 2))));
+    s.execute("table.cellFill", &json!({"color": "#FF0000"})).unwrap();
+    s.execute("format.align", &json!({"align": "right"})).unwrap();
+    let t = table_of(&s, id);
+    let filled: Vec<bool> = (0..2).flat_map(|r| (0..3).map(move |c| (r, c))).map(|(r, c)| t.cell(r, c).unwrap().fill.is_some()).collect();
+    assert_eq!(filled, [false, true, true, false, true, true]);
+    let right = |r: usize, c: usize| t.cell(r, c).unwrap().text.paragraphs[0].props.align.is_some();
+    assert!(right(1, 2) && right(0, 1) && !right(0, 0) && !right(1, 0));
+}
+
+/// Shift+click and Shift+arrows extend a cell range from the cell being edited.
+#[test]
+fn shift_click_and_shift_arrows_select_cells() {
+    let mut s = session();
+    let id = table_at(&mut s, &[100.0, 100.0, 100.0], json!([["a", "b", "c"], ["d", "e", "f"], ["g", "h", "i"]]));
+    let shift = Mods { shift: true, ..Default::default() };
+    s.execute("text.edit", &json!({"id": id, "cell": [0, 0]})).unwrap();
+    s.pointer(PointerEvent { mods: shift, ..tev(PointerKind::Down, 250.0, 160.0) }).unwrap();
+    s.pointer(tev(PointerKind::Up, 250.0, 160.0)).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 0), (1, 1))));
+    s.key("ArrowRight", shift).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 0), (1, 2))));
+    s.key("ArrowRight", shift).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 0), (1, 2))), "the table's edge");
+    s.key("ArrowUp", shift).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (0, 0), (0, 2))));
+    assert_eq!(s.doc().unwrap().shape(id).unwrap().xfrm.unwrap().y, 100.0, "arrows don't nudge the table");
+    // A plain arrow goes back to editing a cell.
+    s.key("ArrowLeft", Mods::default()).unwrap();
+    assert_eq!((selected_cells(&s), text_sel(&s).and_then(|t| t.cell)), (None, Some((0, 2))));
+    // In a cell, Shift+arrow first extends the text; at its end the next one takes the neighbour.
+    s.execute("text.edit", &json!({"id": id, "cell": [1, 0], "at": [0, 0]})).unwrap();
+    s.key("ArrowRight", shift).unwrap();
+    assert_eq!((selected_cells(&s), text_sel(&s).map(|t| t.ordered())), (None, Some(((0, 0), (0, 1)))));
+    s.key("ArrowRight", shift).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (1, 0), (1, 1))));
+    s.key("ArrowDown", shift).unwrap();
+    assert_eq!(selected_cells(&s), Some((id, (1, 0), (2, 1))));
 }
 
 #[test]
@@ -4083,4 +4165,36 @@ fn the_cli_reads_the_language_as_the_interface_does() {
     assert!(!crate::lang_is_japanese(env(&[("DECKCRAFT_LANGUAGE", "en"), ("LANG", "ja_JP.UTF-8")])), "DECKCRAFT_LANGUAGE wins");
     assert!(!crate::lang_is_japanese(env(&[("LC_ALL", "C"), ("LANG", "ja_JP.UTF-8")])), "POSIX precedence");
     assert!(crate::lang_is_japanese(env(&[("LC_ALL", ""), ("LANG", "ja")])), "empty variables are skipped");
+}
+
+/// QA ppt-l3-painter-replace: the Format Painter copies a theme colour as the theme reference
+/// (`schemeClr accent1`), not as the RGB it draws as, and the saved .pptx keeps it.
+#[test]
+fn format_painter_keeps_theme_colours_through_pptx() {
+    let mut s = session();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let ins = |s: &mut Session, y: f64, text: &str| {
+        s.execute("insert.textBox", &json!({"rect": [100.0, y, 200.0, 40.0], "text": text})).unwrap()["id"].as_u64().unwrap()
+    };
+    let a = ins(&mut s, 100.0, "Model");
+    let b = ins(&mut s, 200.0, "Target");
+    s.execute("edit.select", &json!({"ids": [a]})).unwrap();
+    s.execute("format.color", &json!({"color": "accent1"})).unwrap();
+    s.execute("format.bold", &json!({})).unwrap();
+    s.execute("format.painter", &json!({"sticky": true})).unwrap();
+    s.execute("edit.select", &json!({"ids": [b]})).unwrap();
+    s.execute("format.painterApply", &json!({"ids": [b]})).unwrap();
+    let run = |s: &Session, id: u64| {
+        s.doc().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap().text.as_ref().unwrap().paragraphs[0].runs[0].props.clone()
+    };
+    let accent1 = Some(deckcraft_model::Fill::solid(deckcraft_model::ColorRef::scheme(deckcraft_color::SchemeSlot::Accent1)));
+    assert_eq!(run(&s, b).fill, accent1, "the theme reference, not its RGB");
+    let path = std::env::temp_dir().join(format!("deckcraft-painter-{}.pptx", std::process::id()));
+    s.execute("file.saveAs", &json!({"path": path.to_string_lossy(), "format": "pptx"})).unwrap();
+    let mut s2 = session();
+    s2.execute("file.open", &json!({"path": path.to_string_lossy()})).unwrap();
+    let st = s2.doc().unwrap();
+    let target = st.doc.slides.iter().flat_map(|x| &x.shapes).find(|x| x.text.as_ref().is_some_and(|t| t.text() == "Target")).unwrap();
+    assert_eq!(target.text.as_ref().unwrap().paragraphs[0].runs[0].props.fill, accent1);
+    let _ = std::fs::remove_file(&path);
 }

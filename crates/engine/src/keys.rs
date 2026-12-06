@@ -62,6 +62,13 @@ impl Session {
             self.tool.edit_vertex = None;
             return Ok(json!({"handled": true, "command": "shape.editPoints"}));
         }
+        if !mods.cmd
+            && !mods.alt
+            && matches!(k, "left" | "right" | "up" | "down")
+            && let Some(r) = self.cell_range_key(k, mods.shift)?
+        {
+            return Ok(r);
+        }
         if editing && let Some((id, params)) = self.text_key(k, mods) {
             let r = self.execute(id, &params)?;
             return Ok(json!({"handled": true, "command": id, "result": r}));
@@ -283,6 +290,50 @@ impl Session {
             sel.shapes = id.into_iter().collect();
             sel.text = None;
         })
+    }
+
+    /// Arrow keys over table cells, as in PowerPoint: with cells selected, Shift+arrow moves the
+    /// range's far corner and a plain arrow edits that cell (rather than nudging the table); in a
+    /// cell being edited, Shift+arrow extends the text and, once the text can't extend that way,
+    /// selects this cell and its neighbour. `None` leaves the key to the other handlers.
+    fn cell_range_key(&mut self, k: &str, shift: bool) -> Result<Option<Value>> {
+        let st = self.doc()?;
+        let step = |(r, c): (usize, usize), (nr, nc): (usize, usize)| -> Option<(usize, usize)> {
+            let to = match k {
+                "left" => (r, c.checked_sub(1)?),
+                "right" => (r, c.checked_add(1)?),
+                "up" => (r.checked_sub(1)?, c),
+                _ => (r.checked_add(1)?, c),
+            };
+            (to.0 < nr && to.1 < nc).then_some(to)
+        };
+        let dims =
+            |id| st.shape(id).and_then(|sh| if let deckcraft_model::ShapeKind::Table(t) = &sh.kind { Some((t.n_rows(), t.n_cols())) } else { None });
+        if let Some((id, a, b)) = st.selection.cells {
+            let Some(size) = dims(id) else { return Ok(None) };
+            if !shift {
+                let (r, c) = (b.0.min(size.0.saturating_sub(1)), b.1.min(size.1.saturating_sub(1)));
+                self.execute("text.edit", &json!({"id": id, "cell": [r, c]}))?;
+                return Ok(Some(json!({"handled": true, "command": "text.edit"})));
+            }
+            if let Some(to) = step(b, size) {
+                self.select(|_, sel| sel.cells = Some((id, a, to)))?;
+            }
+            return Ok(Some(json!({"handled": true})));
+        }
+        let Some(t) = st.selection.text.clone().filter(|t| shift && !t.notes) else { return Ok(None) };
+        let (Some(cell), Some(size)) = (t.cell, dims(t.shape)) else { return Ok(None) };
+        self.execute("text.move", &json!({"to": k, "extend": true}))?;
+        let moved = self.doc()?.selection.text.as_ref().is_some_and(|n| (n.anchor, n.caret) != (t.anchor, t.caret));
+        if !moved && let Some(to) = step(cell, size) {
+            let id = t.shape;
+            self.select(|_, sel| {
+                sel.cells = Some((id, cell, to));
+                sel.shapes = vec![id];
+                sel.text = None;
+            })?;
+        }
+        Ok(Some(json!({"handled": true})))
     }
 
     fn next_cell(&mut self, back: bool) -> Result<Value> {

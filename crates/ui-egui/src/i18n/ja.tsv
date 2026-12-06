@@ -2269,3 +2269,4 @@ warp	Triangle	三角形: 上向き
 warp	Wave 1	波: 下向き
 warp	Wave 2	波: 上向き
 warp	Wave 4	二重波 2
+	Slide {n}: {issue}	スライド {n}: {issue}

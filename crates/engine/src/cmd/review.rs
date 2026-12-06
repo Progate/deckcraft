@@ -309,7 +309,9 @@ fn accessibility(s: &mut Session, _p: &Value) -> Result<Value> {
                     let large = size >= 18.0 || (rp.bold == Some(true) && size >= 14.0);
                     let need = if large { 3.0 } else { 4.5 };
                     if fg.contrast(bg) < need {
-                        out.push(json!({"slide": i, "shape": sh.id, "name": sh.name, "issue": format!("Hard-to-read text contrast ({:.1}:1)", fg.contrast(bg))}));
+                        // The ratio is its own field so the interface can translate the issue.
+                        let ratio = (fg.contrast(bg) * 10.0).round() / 10.0;
+                        out.push(json!({"slide": i, "shape": sh.id, "name": sh.name, "issue": "Hard-to-read text contrast", "contrast": ratio}));
                     }
                 }
             }

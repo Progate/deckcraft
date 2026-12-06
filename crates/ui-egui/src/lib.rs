@@ -1873,6 +1873,10 @@ impl SlideApp {
                     }
                     let name = key_name(key);
                     match self.session.key(name, mods) {
+                        // Ctrl+S saves in the engine; say so, as the Save button does (`SlideApp::save`).
+                        Ok(v) if v.get("command").and_then(Value::as_str) == Some("file.save") && v["result"].get("path").is_some() => {
+                            self.set_status("Saved");
+                        }
                         Ok(_) => {}
                         Err(e) => self.set_status(e.to_string()),
                     }
@@ -2918,6 +2922,31 @@ mod tests {
     /// #431: the ribbon's Copy and Cut, the slide's context menu, the menus and the control
     /// channel all run the commands; they put the text on the system clipboard, as Ctrl+C and
     /// Ctrl+X do.
+    /// QA: Ctrl+S says "Saved" in the status bar, as the Save button does.
+    #[test]
+    fn ctrl_s_reports_the_save() {
+        let path = std::env::temp_dir().join(format!("deckcraft-ctrl-s-{}.pptx", std::process::id()));
+        let mut session = deckcraft_engine::Session::with_new();
+        session.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            SlideApp::new(session, crate::Services::default()),
+        );
+        harness.run_steps(2);
+        harness.state_mut().status = None;
+        let m = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+        harness.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: true, repeat: false, modifiers: m });
+        harness.event(egui::Event::Key { key: egui::Key::S, physical_key: None, pressed: false, repeat: false, modifiers: m });
+        harness.run_steps(2);
+        assert_eq!(harness.state().status.as_ref().map(|s| s.0.as_str()), Some("Saved"));
+        assert!(!harness.state().session.active().unwrap().is_dirty());
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
     fn copy_and_cut_commands_reach_the_system_clipboard() {
         let mut harness = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
