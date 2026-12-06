@@ -28,11 +28,15 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
 
 ## For the Progate PowerPoint course (`nakedtatsuya/office-course`)
 
-- **Japanese interface** (`crates/ui-egui/src/i18n`, WordCraft's catalog system): `DECKCRAFT_LANGUAGE`, then
-  `LC_ALL` / `LC_MESSAGES` / `LANG` pick the language; English stays the default. Labels use Microsoft PowerPoint
-  (Microsoft 365) Japanese feature and menu names so MOS-style instructions match the screen. The catalog is
-  `crates/ui-egui/src/i18n/ja.tsv`, the terminology table `docs/localization-ja.md`. Empty placeholders show their
-  prompt in the interface language through `deckcraft_render::set_prompt_text` (never written to files).
+- **Japanese interface** (upstream's craft-i18n system, `crates/ui-egui/src/i18n.rs`): `ja` is one of `LANGUAGES`.
+  The catalog is `crates/ui-egui/src/i18n/locales/ja/deckcraft.tsv` (with a copy of craft-i18n's `ja/common.tsv` at
+  the rev in `craft-i18n.rev`), and `build.rs` embeds it in every build, so a build without `CRAFT_I18N_DIR` (how
+  `@progate/browser-deck` builds) has English and Japanese; with a craft-i18n checkout that has no
+  `ja/deckcraft.tsv` ours is added. On BrowserOS `DECKCRAFT_LANGUAGE`, then `LC_ALL` / `LC_MESSAGES` / `LANG` pick
+  the language; elsewhere upstream's `auto` setting does. Labels use Microsoft PowerPoint (Microsoft 365) Japanese
+  feature and menu names so MOS-style instructions match the screen (terminology table `docs/localization-ja.md`).
+  Empty placeholders show their prompt in the interface language through `deckcraft_render::set_prompt_text` (never
+  written to files). A Japanese interface defaults measurements to centimetres, as PowerPoint does in Japan.
 - **Chart Design › Add Chart Element / Quick Layout** (`chart.options` gains `minorGridlines`, `xAxisTitle`,
   `yAxisTitle`; new `chart.quickLayout`).
 - **Media playback options are saved**: `p:timing` gets `p:video`/`p:audio` > `p:cMediaNode` (`vol`, `mute`,

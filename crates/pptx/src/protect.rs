@@ -8,7 +8,7 @@
 
 use deckcraft_model::{KeptPart, ModifyVerifier};
 
-use crate::xml::{A, El, W};
+use crate::xml::{El, Node};
 
 pub const REL_CUSTOM_PROPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties";
 pub const CT_CUSTOM_PROPS: &str = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
@@ -38,7 +38,17 @@ fn marked_final(xml: &str) -> bool {
 }
 
 fn property_true(p: &El) -> bool {
-    p.elements().next().is_some_and(|v| matches!(v.text().trim(), "true" | "1"))
+    p.elements().next().is_some_and(|v| {
+        let text: String = v
+            .children
+            .iter()
+            .filter_map(|n| match n {
+                Node::Text(t) => Some(t.as_str()),
+                Node::El(_) => None,
+            })
+            .collect();
+        matches!(text.trim(), "true" | "1")
+    })
 }
 
 /// Read Mark as Final from the kept parts and take the property out of them (dropping a custom
@@ -94,7 +104,11 @@ pub fn with_mark_as_final(kept: &[KeptPart], final_: bool) -> Vec<KeptPart> {
 /// The next free `pid` (custom properties number from 2).
 fn next_pid(xml: &str) -> u32 {
     let Ok(doc) = crate::xml::parse(xml.as_bytes()) else { return 2 };
-    doc.root.children_named("property").filter_map(|p| p.u32("pid")).max().map_or(2, |m| m.saturating_add(1).max(2))
+    doc.root
+        .children_named("property")
+        .filter_map(|p| p.attr("pid").and_then(craft_xml::value::to_u32_lossy))
+        .max()
+        .map_or(2, |m| m.saturating_add(1).max(2))
 }
 
 fn property_xml(pid: u32) -> String {
@@ -132,27 +146,32 @@ fn algorithm_name(sid: u32) -> Option<&'static str> {
 /// `p:modifyVerifier`, read in either form the standard allows: `algorithmName`/`hashValue`/
 /// `saltValue`/`spinValue`, or the `cryptAlgorithmSid`/`hashData`/`saltData`/`spinCount` form
 /// PowerPoint writes.
-pub fn read_modify_verifier(e: &El) -> Option<ModifyVerifier> {
-    let algorithm = e.attr("algorithmName").map(String::from).or_else(|| e.u32("cryptAlgorithmSid").and_then(algorithm_name).map(String::from))?;
-    let hash = e.attr("hashValue").or_else(|| e.attr("hashData"))?.to_string();
-    let salt = e.attr("saltValue").or_else(|| e.attr("saltData")).unwrap_or("").to_string();
-    let spin_count = e.u32("spinValue").or_else(|| e.u32("spinCount")).unwrap_or(0).min(10_000_000);
+pub fn read_modify_verifier(e: &craft_xml::El) -> Option<ModifyVerifier> {
+    let num = |name: &str| e.attr_local(name).and_then(craft_xml::value::to_u32_lossy);
+    let algorithm =
+        e.attr_local("algorithmName").map(String::from).or_else(|| num("cryptAlgorithmSid").and_then(algorithm_name).map(String::from))?;
+    let hash = e.attr_local("hashValue").or_else(|| e.attr_local("hashData"))?.to_string();
+    let salt = e.attr_local("saltValue").or_else(|| e.attr_local("saltData")).unwrap_or("").to_string();
+    let spin_count = num("spinValue").or_else(|| num("spinCount")).unwrap_or(0).min(10_000_000);
     (!hash.is_empty()).then_some(ModifyVerifier { algorithm, hash, salt, spin_count })
 }
 
-/// Write `p:modifyVerifier` in the form PowerPoint writes (`rsaAES`, `cryptAlgorithmSid`), or
-/// with `algorithmName` for an algorithm that has no sid.
-pub fn write_modify_verifier(w: &mut W, v: &ModifyVerifier) {
-    let a = match algorithm_sid(&v.algorithm) {
-        Some(sid) => A::new()
-            .a("cryptProviderType", "rsaAES")
-            .a("cryptAlgorithmClass", "hash")
-            .a("cryptAlgorithmType", "typeAny")
-            .a("cryptAlgorithmSid", sid)
-            .a("spinCount", v.spin_count)
-            .a("saltData", &v.salt)
-            .a("hashData", &v.hash),
-        None => A::new().a("algorithmName", &v.algorithm).a("hashValue", &v.hash).a("saltValue", &v.salt).a("spinValue", v.spin_count),
-    };
-    w.empty("p:modifyVerifier", a);
+/// `p:modifyVerifier` in the form PowerPoint writes (`rsaAES`, `cryptAlgorithmSid`), or with
+/// `algorithmName` for an algorithm that has no sid.
+pub fn modify_verifier_xml(v: &ModifyVerifier) -> String {
+    let mut w = craft_xml::Writer::new();
+    let t = w.tag("p:modifyVerifier");
+    match algorithm_sid(&v.algorithm) {
+        Some(sid) => t
+            .attr("cryptProviderType", "rsaAES")
+            .attr("cryptAlgorithmClass", "hash")
+            .attr("cryptAlgorithmType", "typeAny")
+            .attr("cryptAlgorithmSid", sid)
+            .attr("spinCount", v.spin_count)
+            .attr("saltData", &v.salt)
+            .attr("hashData", &v.hash)
+            .empty(),
+        None => t.attr("algorithmName", &v.algorithm).attr("hashValue", &v.hash).attr("saltValue", &v.salt).attr("spinValue", v.spin_count).empty(),
+    }
+    w.finish()
 }

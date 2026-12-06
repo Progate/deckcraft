@@ -127,11 +127,21 @@ fn release(layout: &mut ListStyle, old: &ListStyle, new: &ListStyle, default: &L
     changed
 }
 
-/// Promote placeholder formatting in the master or layout `target` shows. True when the
+/// Promote placeholder formatting in the master or layout `target` shows. `before` is the
+/// presentation before the command, whose footer list styles tell what the command changed
+/// (formatting a whole master placeholder writes its list style directly). True when the
 /// presentation changed.
-pub fn promote_placeholder_formatting(doc: &mut Presentation, target: Target) -> bool {
+pub fn promote_placeholder_formatting(doc: &mut Presentation, before: &Presentation, target: Target) -> bool {
     match target {
         Target::Master { master } => {
+            let was = |id| {
+                before
+                    .masters
+                    .get(master)
+                    .and_then(|m| m.shapes.iter().find(|sh| sh.id == id))
+                    .and_then(|sh| sh.text.as_ref())
+                    .map(|t| t.list_style.clone())
+            };
             let Some(m) = doc.masters.get_mut(master) else { return false };
             let m = Arc::make_mut(m);
             let mut changed = false;
@@ -140,11 +150,12 @@ pub fn promote_placeholder_formatting(doc: &mut Presentation, target: Target) ->
             for sh in m.shapes.iter_mut() {
                 let kind = sh.ph_type();
                 if is_footer(kind) {
+                    let id = sh.id;
                     if let (Some(kind), Some(t)) = (kind, sh.text.as_mut()) {
-                        let old = t.list_style.clone();
+                        let old = was(id).unwrap_or_else(|| t.list_style.clone());
                         let mut style = std::mem::take(&mut t.list_style);
-                        if promote(t, &mut style) {
-                            changed = true;
+                        changed |= promote(t, &mut style);
+                        if style != old {
                             footers.push((kind, old, style.clone()));
                         }
                         t.list_style = style;
@@ -170,7 +181,7 @@ pub fn promote_placeholder_formatting(doc: &mut Presentation, target: Target) ->
                 for l in &mut m.layouts {
                     for sh in l.shapes.iter_mut().filter(|s| s.ph_type() == Some(*kind)) {
                         if let Some(t) = sh.text.as_mut() {
-                            release(&mut t.list_style, old, new, &default);
+                            changed |= release(&mut t.list_style, old, new, &default);
                         }
                     }
                 }
