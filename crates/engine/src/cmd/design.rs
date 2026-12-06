@@ -27,6 +27,7 @@ use master_view::{
     notes_header_footer, notes_placeholders, notes_view, placeholders, preserve, rename_layout, view_mode,
 };
 pub use master_view::{handout_placeholder, notes_placeholder};
+pub use slide_background::background_of;
 use slide_background::{background, hide_bg_graphics};
 // PLAN: assumed slide_setup::SLIDE_SIZE_RANGE: RangeInclusive<f64> (dialogs-w8)
 pub use slide_setup::{SLIDE_SIZE_RANGE, civil, date_field_text, today};

@@ -159,6 +159,7 @@ impl Session {
             }
             Drag::Create { start } => self.drag_create(start, p, mods, tol),
             Drag::TextSelect { shape, press, .. } => return self.drag_text_select(shape, press, p),
+            Drag::Cells { id, anchor, text, click } => self.drag_cells(id, anchor, text, click, p)?,
             Drag::TableBorder { id, column, index, start, size, frame, moved } => {
                 let local = frame.inverse() * p;
                 let d = if column { local.x - start.x } else { local.y - start.y };
@@ -333,6 +334,33 @@ impl Session {
             Xfrm::new(r.x0, r.y0, r.width(), r.height())
         };
         self.tool.preview = Some(x);
+    }
+
+    /// A `Drag::Cells` move: select the cells from `anchor` to the one under `p`, or go back to
+    /// `text` in `anchor` itself.
+    fn drag_cells(&mut self, id: ShapeId, anchor: (usize, usize), text: Option<TextSel>, click: Option<(ShapeId, Point)>, p: Point) -> Result<()> {
+        let Some(cell) = self.table_cell_near(id, p) else { return Ok(()) };
+        let ranged = self.doc()?.selection.cells;
+        if cell == anchor {
+            // Back in the starting cell: the text selection the range began with, if any.
+            if ranged.is_some() {
+                self.select(|_, sel| {
+                    sel.cells = None;
+                    if text.is_some() {
+                        sel.text.clone_from(&text);
+                    }
+                })?;
+            }
+            return Ok(());
+        }
+        if ranged != Some((id, anchor, cell)) {
+            self.select_cell_range(id, anchor, cell)?;
+        }
+        // Once the pointer has left the first cell the release is no longer a click.
+        if click.is_some() {
+            self.tool.drag = Some(Drag::Cells { id, anchor, text, click: None });
+        }
+        Ok(())
     }
 
     fn drag_text_select(&mut self, shape: ShapeId, press: Option<TextSel>, p: Point) -> Result<Value> {

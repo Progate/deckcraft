@@ -20,7 +20,9 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
         None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.edit", "select a shape with text"))?,
     };
     let sh = shape_of(s, id)?;
-    let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
+    // Without `cell`, a table with selected cells edits the first cell of the range.
+    let ranged = s.doc()?.selection.cells.filter(|c| c.0 == id).map(|c| c.1);
+    let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize))).or(ranged);
     let body = match (&sh.kind, cell) {
         (ShapeKind::Table(t), Some((r, c))) => t.cell(r, c).map(|x| x.text.clone()).ok_or_else(|| bad("text.edit", "no such cell"))?,
         (ShapeKind::Table(_), None) => return Err(bad("text.edit", "say which `cell` of the table")),
@@ -221,5 +223,31 @@ mod rtl_promote_tests {
         let mut p = para("Hello مرحبا");
         promote_rtl_if_needed(&mut p, &[false; 9]);
         assert_eq!((p.props.rtl, p.props.align), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod cell_range_tests {
+    use serde_json::json;
+
+    use crate::Session;
+
+    /// `text.edit` without `cell` on a table whose cells are selected edits the range's first cell and ends the range,
+    /// instead of failing with "say which `cell` of the table".
+    #[test]
+    fn text_edit_without_a_cell_edits_the_first_cell_of_the_selected_range() {
+        let mut s = Session::with_new();
+        let r = s.execute("insert.table", &json!({"rows": 2, "cols": 2, "rect": [100.0, 100.0, 200.0, 80.0]})).unwrap();
+        let id = deckcraft_model::ShapeId(u32::try_from(r["id"].as_u64().unwrap()).unwrap());
+        s.select(|_, sel| {
+            sel.shapes = vec![id];
+            sel.text = None;
+            sel.cells = Some((id, (1, 0), (1, 1)));
+        })
+        .unwrap();
+        s.execute("text.edit", &json!({"id": id})).unwrap();
+        let sel = &s.doc().unwrap().selection;
+        assert_eq!(sel.text.as_ref().and_then(|t| t.cell), Some((1, 0)));
+        assert_eq!(sel.cells, None);
     }
 }

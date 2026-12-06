@@ -207,6 +207,16 @@ enum Drag {
         /// whole cells, and coming back to the cell restores this.
         press: Option<TextSel>,
     },
+    /// Pressed inside table `id` in cell `anchor` (not editing it): dragging into another cell
+    /// selects the cells between (`Selection::cells`), dragging back into `anchor` returns to
+    /// `text` (the text selection the range started from, if any). A release without leaving
+    /// `anchor` is a click: `click` puts the caret there as `Drag::Move`'s `enter_text` does.
+    Cells {
+        id: ShapeId,
+        anchor: (usize, usize),
+        text: Option<TextSel>,
+        click: Option<(ShapeId, Point)>,
+    },
     /// Dragging a table border: the right edge of column `index`, or the bottom edge of row
     /// `index`. `start` is the table-local press point, `size` the column's width or the row's
     /// drawn height then, `frame` where the table was drawn.

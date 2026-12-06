@@ -26,6 +26,9 @@ fn grid_value(fields: &DialogFields) -> Result<Vec<Vec<String>>, String> {
         .ok_or_else(|| "Chart data must be rows of text cells".to_owned())
 }
 
+/// Height of the Chart Data sheet; it scrolls past this.
+const CHART_DATA_HEIGHT: f32 = 240.0;
+
 struct ChartGrid {
     cells: Vec<Vec<String>>,
     rows: LineIndex,
@@ -113,8 +116,14 @@ pub(crate) fn open(app: &crate::SlideApp, ctx: &egui::Context, _params: &Value) 
                 let (mut cols, mut rows) = (origins(fields, "cols"), origins(fields, "rows"));
                 let mut changed = false;
                 let mut state = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                // Every row shows, as the dialog's other rows do; the dialog's body scrolls a long sheet.
-                let out = CellGrid::new(Word::plain("Chart data"), &model, &mut state).headings(false).natural_height(true).show_sheet(ui);
+                // A sheet of fixed height that scrolls its own rows: growing with each row moved the
+                // dialog's OK and Cancel down under the pointer every time + Row was pressed.
+                let out = egui::ScrollArea::both()
+                    .id_salt("chart-data-sheet")
+                    .auto_shrink([true, false])
+                    .max_height(CHART_DATA_HEIGHT)
+                    .show(ui, |ui| CellGrid::new(Word::plain("Chart data"), &model, &mut state).headings(false).natural_height(true).show_sheet(ui))
+                    .inner;
                 if let Some(edit) = out.committed
                     && let Some(cell) = model.cells.get_mut(edit.cell.row as usize).and_then(|row| row.get_mut(edit.cell.column as usize))
                 {
@@ -211,4 +220,40 @@ pub(crate) fn finish(app: &mut crate::SlideApp, result: &ParamResult, _host: &mu
         params["categoryFrom"] = json!(rows);
     }
     app.run("chart.data", params).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
+    use serde_json::json;
+
+    use crate::{Services, SlideApp};
+
+    /// QA: adding rows in the Chart Data dialog keeps OK where it was (it moved down each time).
+    #[test]
+    fn ok_stays_put_as_rows_are_added() {
+        let mut session = deckcraft_engine::Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        session.execute("insert.chart", &json!({})).unwrap();
+        let mut h = crate::test_harness::harness_with(
+            session,
+            Services::default(),
+            Harness::<SlideApp>::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0),
+            |_| {},
+        );
+        h.run_steps(2);
+        h.state_mut().open_dialog("chartData", json!({}));
+        h.run_steps(3);
+        let first = h.get_by_label("OK").rect();
+        for _ in 0..6 {
+            h.get_by_label("+ Row").click();
+            h.run_steps(3);
+            let now = h.get_by_label("OK").rect();
+            assert!((now.min.y - first.min.y).abs() < 1.0, "OK moved from {first:?} to {now:?}");
+        }
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        assert!(!crate::dialogs::modal_open(&h.ctx));
+    }
 }

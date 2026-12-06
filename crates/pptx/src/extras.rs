@@ -47,10 +47,12 @@ pub fn notes_master_shapes(size: deckcraft_geom::Size) -> Vec<Shape> {
 
 /// Everything read after `craft_pptx` has made the model: Mark as Final out of the kept custom
 /// properties, the password to modify and `lastView` from the package, ink groups back to ink,
-/// and automatic Play effects back to the clip's `autoplay` option.
+/// automatic Play effects back to the clip's `autoplay` option, and Return to Zoom from the
+/// zoom choices (see [`crate::zoom`]).
 pub(crate) fn after_import(bytes: &[u8], p: &mut Presentation) {
     p.props.mark_as_final = crate::protect::take_mark_as_final(&mut p.kept_parts);
     read_package_extras(bytes, p);
+    crate::zoom::read_package(bytes, p);
     for slide in &mut p.slides {
         if slide.shapes.iter().any(is_ink_group) {
             ink_back(&mut Arc::make_mut(slide).shapes);

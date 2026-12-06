@@ -470,9 +470,9 @@ fn accessibility(s: &mut Session, _p: &Value) -> Result<Value> {
                         })
                         .find(|(contrast, need)| contrast < need);
                     if let Some((contrast, _)) = low {
-                        out.push(
-                            json!({"slide": i, "shape": sh.id, "name": sh.name, "issue": format!("Hard-to-read text contrast ({contrast:.1}:1)")}),
-                        );
+                        // The ratio is its own field so the interface can translate the issue.
+                        let ratio = (contrast * 10.0).round() / 10.0;
+                        out.push(json!({"slide": i, "shape": sh.id, "name": sh.name, "issue": "Hard-to-read text contrast", "contrast": ratio}));
                     }
                 });
             }
@@ -1218,6 +1218,13 @@ mod accessibility_contrast_tests {
         }
         assert!(!contrasts.iter().any(|issue| issue["shape"] == 6), "black control warned: {issues}");
         assert!(!contrasts.iter().any(|issue| issue["shape"] == 8), "white break or spaces warned: {issues}");
+        // The issue is a fixed phrase the interface translates; the ratio is its own field (rounded
+        // to one decimal), so a translated checker can still show it.
+        for issue in &contrasts {
+            assert_eq!(issue["issue"], "Hard-to-read text contrast", "{issue}");
+            let ratio = issue["contrast"].as_f64().unwrap();
+            assert!(ratio < 4.5 && (ratio * 10.0 - (ratio * 10.0).round()).abs() < 1e-9, "{issue}");
+        }
     }
 
     /// #2224: Insert Picture's alt text is the file name, which says nothing; it is reported until

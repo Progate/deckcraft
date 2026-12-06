@@ -21,7 +21,7 @@ impl Session {
             return Ok(Value::Null);
         }
         // The double-click's second press started a click (caret on release): this replaces it.
-        if matches!(self.tool.drag, Some(Drag::Move { moved: false, .. })) {
+        if matches!(self.tool.drag, Some(Drag::Move { moved: false, .. } | Drag::Cells { click: Some(_), .. })) {
             self.tool.drag = None;
         }
         // In the text being edited: select the word double-clicked.
@@ -219,5 +219,43 @@ impl Session {
         }
         self.tool.drag = Some(Drag::TableBorder { id, column, index, start, size, frame, moved: false });
         Ok(())
+    }
+
+    /// Where a cell range would start from: the table whose cells are selected (from the range's
+    /// first cell), or the table cell being edited (with that text selection).
+    pub(super) fn cell_anchor(&self) -> Option<(ShapeId, (usize, usize), Option<TextSel>)> {
+        let st = self.doc().ok()?;
+        if let Some((id, a, _)) = st.selection.cells {
+            return Some((id, a, None));
+        }
+        let t = st.selection.text.as_ref().filter(|t| !t.notes)?;
+        Some((t.shape, t.cell?, Some(t.clone())))
+    }
+
+    /// The visible cell of table `id` nearest slide point `p` (points outside go to the edge cell).
+    pub(super) fn table_cell_near(&self, id: ShapeId, p: Point) -> Option<(usize, usize)> {
+        let st = self.doc().ok()?;
+        let f = st.shape(id).and_then(|sh| cmd::table::table_frame(st, sh))?;
+        f.cell_at(f.local(p))
+    }
+
+    /// The cell of table `id` under `p` when `p` is inside the table, short of the band along its
+    /// edge (`EditZone::Frame`) that moves the table.
+    pub(super) fn table_cell_inside(&self, id: ShapeId, p: Point, tol: f64) -> Option<(usize, usize)> {
+        let st = self.doc().ok()?;
+        let sh = st.shape(id)?;
+        let f = cmd::table::table_frame(st, sh)?;
+        let x = deckcraft_geom::Xfrm::new(0.0, 0.0, f.width(), f.height());
+        let local = f.local(p);
+        (edit_zone(&x, local, tol) == EditZone::Inside).then(|| f.cell_at(local)).flatten()
+    }
+
+    /// Select cells `a`…`b` (any corners) of table `id`; text editing ends.
+    pub(super) fn select_cell_range(&mut self, id: ShapeId, a: (usize, usize), b: (usize, usize)) -> Result<()> {
+        self.select(|_, sel| {
+            sel.cells = Some((id, a, b));
+            sel.shapes = vec![id];
+            sel.text = None;
+        })
     }
 }

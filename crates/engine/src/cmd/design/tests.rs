@@ -498,3 +498,25 @@ fn background_rejects_invalid_index() {
         assert_eq!(s.doc().unwrap().doc.slides[0].background, before);
     }
 }
+
+/// QA ppt-l10-background: Format Background reads the background being edited, so in Slide Master
+/// view it is the master's (or the shown layout's), not the current slide's.
+#[test]
+fn background_of_reads_the_master_in_slide_master_view() {
+    let mut s = Session::with_new();
+    s.execute("design.background", &json!({"color": "#112233"})).unwrap();
+    let slide_bg = s.doc().unwrap().doc.slides[0].background.clone();
+    assert!(slide_bg.is_some());
+    s.execute("view.slideMaster", &json!({})).unwrap();
+    s.execute("design.background", &json!({"color": "#445566"})).unwrap();
+    let st = s.doc().unwrap();
+    let shown = super::background_of(&st.doc, &st.selection, None);
+    let edited = match st.selection.target {
+        crate::Target::Master { master } => st.doc.masters[master].background.clone(),
+        crate::Target::Layout { master, layout } => st.doc.masters[master].layouts[layout].background.clone(),
+        other => panic!("Slide Master view shows a master or layout, not {other:?}"),
+    };
+    assert_eq!(shown, edited, "the master view's background");
+    assert_ne!(shown, slide_bg, "not the slide's");
+    assert_eq!(st.doc.slides[0].background, slide_bg, "the slide is untouched");
+}

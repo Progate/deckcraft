@@ -184,12 +184,9 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrangement(Arrangement::Stacked)
             .enabled(commands::resolve(ui.ctx(), "insert.wordArt").enabled)
             .show(ui);
-        Menu::new(tl!("Decorative Text styles")).opened_by(&decorative.response, Trigger::Click).show(ui, |ui, _| {
-            // Named as PowerPoint's WordArt gallery names its styles (「塗りつぶし: 黒、文字色 1; 影」).
-            for (style, name) in deckcraft_engine::cmd::insert::WORD_ART_STYLES.iter().enumerate() {
-                MenuItem::command(CommandRef::with_params("insert.wordArt", json!({"style": style}))).label(tl!(*name)).show(ui);
-            }
-        });
+        Menu::new(tl!("Decorative Text styles"))
+            .opened_by(&decorative.response, Trigger::Click)
+            .show(ui, |ui, cx| word_art_gallery(app, ui, cx, "insert.wordArt"));
         Button::command("insert.dateTime").icon(Icon::DateTime.id()).arrangement(Arrangement::Stacked).show(ui);
         Button::command("insert.slideNumber").icon(Icon::SlideNumber.id()).arrangement(Arrangement::Stacked).show(ui);
     });
@@ -206,6 +203,80 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
         Button::command("app.insertVideoDialog").label(tl!("Video")).icon(Icon::Video.id()).arrangement(Arrangement::Stacked).show(ui);
         Button::command("app.insertAudioDialog").label(tl!("Audio")).icon(Icon::Audio.id()).arrangement(Arrangement::Stacked).show(ui);
     });
+}
+
+/// Decorative text (WordArt) styles as a gallery of sample tiles, as PowerPoint's WordArt gallery
+/// shows them, in `WORD_ART_STYLES` order from the top left. Each tile is named as PowerPoint names
+/// the style (「塗りつぶし: 黒、文字色 1; 影」), in its tooltip and for screen readers. A picked tile runs
+/// `cmd` (`insert.wordArt`, or `format.wordArtStyle` on Shape Format) with its `style`.
+pub(super) fn word_art_gallery(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>, cmd: &str) {
+    use craft::ui::contract::{ActivateOn, CollectionEvent, SelectMode, ShowCollection as _};
+    use craft::ui::list::{ThumbAspect, ThumbSize};
+    use craft::ui::primitives::{HAlign, PaintShape, StrokeWidth, TextRun};
+    use craft::ui::style::{DataColor, TypeRole};
+    use craft::ui::tile_grid::{CaptionPlace, Tile, TileGrid};
+    use deckcraft_engine::cmd::insert::{WORD_ART_STYLES, apply_word_art_style};
+    use deckcraft_model::Fill;
+
+    let sc = app.color_scheme();
+    let solid = |fill: Option<&Fill>| match fill {
+        Some(Fill::Solid { color }) => Some(crate::theme::to_color32(color.resolve(&sc, None))),
+        _ => None,
+    };
+    // Each tile draws its "A" from the run formatting the style applies, so the samples follow the
+    // theme's colours and can't drift from what the command inserts.
+    let looks: Vec<(Color32, Option<Color32>, bool)> = (0..WORD_ART_STYLES.len())
+        .map(|style| {
+            let mut run = deckcraft_model::text::RunProps::default();
+            apply_word_art_style(&mut run, style);
+            let fill = solid(run.fill.as_ref()).unwrap_or(Color32::BLACK);
+            let outline = run.outline.as_ref().and_then(|line| solid(line.fill.as_ref()));
+            (fill, outline, run.shadow.is_some())
+        })
+        .collect();
+    let styles: Vec<usize> = (0..WORD_ART_STYLES.len()).collect();
+    let source = craft::behavior::keyed(&styles, |style| *style);
+    let out = TileGrid::new(tl!("Decorative Text styles"))
+        .natural_height(true)
+        .card_columns(3)
+        .thumb_size(ThumbSize::Large)
+        .aspect(1.0)
+        .caption(CaptionPlace::None)
+        .select(SelectMode::Single)
+        .activate(ActivateOn::Click)
+        .slow_click_rename(false)
+        .show_items(ui, &source, &mut |style, _| {
+            let (fill, outline, shadow) = looks[*style];
+            let name = crate::i18n::t(WORD_ART_STYLES[*style]).to_owned();
+            Tile::new(name.clone()).tooltip(name).thumb(ThumbAspect::new(1, 1), move |cx, rect| {
+                // White letters need a darker ground to show.
+                let ground = if fill.r() > 230 && fill.g() > 230 && fill.b() > 230 { Color32::from_gray(200) } else { Color32::WHITE };
+                let letter = |color: Color32| TextRun::new("A").role(TypeRole::Display).align(HAlign::Center).data_color(DataColor::new(color));
+                cx.with_draw(|draw| {
+                    draw.data_fill(&PaintShape::Rect(rect, egui::CornerRadius::ZERO), DataColor::new(ground));
+                    draw.stroke(&PaintShape::Rect(rect, egui::CornerRadius::ZERO), StrokeWidth::Thin, DataColor::new(Color32::from_gray(180)));
+                    if shadow {
+                        let r = rect.translate(egui::vec2(1.5, 1.5));
+                        draw.text_on_centre_line(r, &letter(Color32::from_black_alpha(90)));
+                    }
+                    if let Some(line) = outline {
+                        for d in [egui::vec2(-1.0, 0.0), egui::vec2(1.0, 0.0), egui::vec2(0.0, -1.0), egui::vec2(0.0, 1.0)] {
+                            let r = rect.translate(d);
+                            draw.text_on_centre_line(r, &letter(line));
+                        }
+                    }
+                    draw.text_on_centre_line(rect, &letter(fill));
+                });
+            })
+        });
+    let picked = out.response.events.iter().find_map(|event| match event {
+        CollectionEvent::Activate(style) => Some(*style),
+        _ => None,
+    });
+    if let Some(style) = picked {
+        let _ = app.run(cmd, json!({"style": style}));
+        cx.request_close();
+    }
 }
 
 fn icons_popup(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
@@ -290,4 +361,46 @@ pub(super) fn chart_menu_types() -> Vec<Option<deckcraft_model::chart::ChartType
     v.push(None);
     v.extend(ChartType::OFFICE_2016.iter().copied().filter(|k| !ChartType::MAIN.contains(k)).map(Some));
     v
+}
+
+#[cfg(test)]
+mod word_art_tests {
+    use deckcraft_engine::cmd::insert::WORD_ART_STYLES;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
+    use serde_json::json;
+
+    use crate::Services;
+
+    /// QA ppt-l3-columns: Insert › WordArt opens a gallery of sample tiles named as PowerPoint names
+    /// them, its first style top left; picking「塗りつぶし: 黒、文字色 1; 影」inserts WordArt in it.
+    #[test]
+    fn the_gallerys_first_tile_inserts_the_first_style() {
+        let mut session = deckcraft_engine::Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        let mut h = crate::test_harness::harness_with(session, Services::default(), Harness::builder().with_size(egui::vec2(1600.0, 900.0)), |_| {});
+        h.state_mut().ui.tab = "Insert".into();
+        h.run_steps(3);
+        h.get_by_label("Decorative Text").click();
+        h.run_steps(3);
+        let rects: Vec<egui::Rect> = WORD_ART_STYLES.iter().map(|name| h.get_by_label_contains(name).rect()).collect();
+        assert!(
+            rects.iter().skip(1).all(|r| r.min.x >= rects[0].min.x - 0.5 && r.min.y >= rects[0].min.y - 0.5),
+            "the first style is top left: {rects:?}"
+        );
+        assert!(rects.iter().any(|r| r.min.y >= rects[0].max.y - 0.5), "the styles are a grid, not one row: {rects:?}");
+        h.get_by_label_contains(WORD_ART_STYLES[0]).click();
+        h.run_steps(3);
+        let st = h.state().session.active().unwrap();
+        let id = *st.selection.shapes.first().expect("the WordArt is selected");
+        let shape = st.shape(id).unwrap();
+        let body = shape.text.as_ref().expect("WordArt has text");
+        let run = body.paragraphs.iter().flat_map(|p| p.runs.iter()).next().expect("WordArt has a run");
+        let mut style0 = run.props.clone();
+        deckcraft_engine::cmd::insert::apply_word_art_style(&mut style0, 0);
+        assert_eq!(run.props, style0, "the inserted text has the first style");
+        let mut style1 = run.props.clone();
+        deckcraft_engine::cmd::insert::apply_word_art_style(&mut style1, 1);
+        assert_ne!(run.props, style1);
+    }
 }

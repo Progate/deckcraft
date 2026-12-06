@@ -74,3 +74,19 @@ fn apply_to_all_copies_the_picture() {
     assert_eq!(doc.slides[1].background, doc.slides[0].background);
     assert_eq!(doc.masters[0].background, doc.slides[0].background);
 }
+
+/// QA ppt-l10-background: in Slide Master view the pane reads and writes the master's background,
+/// so choosing Solid fill there shows the colour picker for the master.
+#[test]
+fn slide_master_view_edits_the_masters_background() {
+    let mut s = Session::with_new();
+    s.execute("view.slideMaster", &json!({"master": 0})).unwrap();
+    let mut h = harness(s);
+    h.get_by_role_and_label(Role::RadioButton, "Solid fill").click();
+    h.run_steps(3);
+    let st = h.state().session.active().unwrap();
+    assert!(matches!(st.doc.masters[0].background, Some(Background::Fill { fill: Fill::Solid { .. } })), "the master's background is solid");
+    assert!(st.doc.slides[0].background.is_none(), "the slide is untouched");
+    let _ = h.get_by_role_and_label(Role::Slider, "Transparency");
+    let _ = h.get_by_role_and_label(Role::Button, "Color color");
+}

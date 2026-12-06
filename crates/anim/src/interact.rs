@@ -250,8 +250,21 @@ impl ShowState {
             }
         }
         match t.link {
-            // The link is followed at once, whatever the animation still has to play.
-            Some(a) => self.follow(pres, &a, last_viewed).into(),
+            // The link is followed at once, whatever the animation still has to play. A zoom's
+            // picture carries its Return to Zoom on the shape's hyperlink: following only the
+            // action went on to the next slide after the zoomed part instead of back to the zoom.
+            Some(a) => {
+                let link = pres
+                    .slides
+                    .get(self.slide)
+                    .and_then(|s| deckcraft_model::find_shape(&s.shapes, t.shape))
+                    .and_then(|sh| sh.click.clone())
+                    .filter(|h| h.action == a);
+                match link {
+                    Some(h) => self.follow_link(pres, &h, last_viewed).into(),
+                    None => self.follow(pres, &a, last_viewed).into(),
+                }
+            }
             None if animated => Click::Animated,
             None => Click::None,
         }

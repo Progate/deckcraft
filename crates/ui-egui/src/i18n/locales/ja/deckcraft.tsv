@@ -2155,6 +2155,7 @@ warp	Slant Up	傾斜: 上
 	Slide {number}	スライド {number}
 	Slide {n} of {N}	スライド {n}/{N}
 	Slide {n} of {total}	スライド {n}/{total}
+	Slide {n}: {issue}	スライド {n}: {issue}
 	Slide {slide}   Total {total}	スライド {slide}   合計 {total}
 	Slide {slide} changed	スライド {slide} を変更
 	Slide {slide} deleted	スライド {slide} を削除

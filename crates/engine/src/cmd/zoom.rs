@@ -3,7 +3,9 @@
 //! A zoom is a picture of the target slide that jumps to it in the slide show. With Return to
 //! Zoom (on for summary and section zooms, as in PowerPoint) the show comes back to the zoom
 //! slide after the target slide, or the target section's last slide. In .pptx a zoom is saved as
-//! the linked picture PowerPoint itself writes as the fallback for older versions.
+//! PowerPoint saves it: a zoom object (`pslz:sldZm`, `psez:sectionZm`, `psuz:summaryZm`) whose
+//! `zmPr returnToParent` keeps Return to Zoom, with the linked picture as the fallback for older
+//! versions (deckcraft-pptx `zoom.rs`).
 
 use std::sync::Arc;
 

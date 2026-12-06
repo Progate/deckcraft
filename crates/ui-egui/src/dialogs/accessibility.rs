@@ -54,16 +54,29 @@ impl StackDialog for AccessibilityDialog {
     }
 }
 
+/// One finding as shown, in the interface language: the issue is looked up on its own (a whole
+/// line with the slide number and shape name in it has no catalog row, so it stayed English), then
+/// the contrast ratio the engine returns in its own field and the shape's name.
+fn finding_line(item: &Value) -> String {
+    let slide = item.get("slide").and_then(Value::as_u64).unwrap_or(0).saturating_add(1);
+    let mut issue = crate::i18n::t(item.get("issue").and_then(Value::as_str).unwrap_or("")).to_string();
+    if let Some(ratio) = item.get("contrast").and_then(Value::as_f64) {
+        issue.push_str(&format!(" ({ratio:.1}:1)"));
+    }
+    if let Some(name) = item.get("name").and_then(Value::as_str) {
+        issue.push_str(&format!(" — {name}"));
+    }
+    crate::i18n::fmt(tl!("Slide {n}: {issue}"), &[("n", &slide.to_string()), ("issue", &issue)])
+}
+
 fn findings(app: &mut SlideApp) -> (Vec<Finding>, Vec<(u64, Option<u64>)>) {
     let result = app.session.execute("review.accessibility", &json!({})).unwrap_or_default();
     let mut findings = Vec::new();
     let mut targets = Vec::new();
     for item in result.as_array().into_iter().flatten() {
         let slide = item.get("slide").and_then(Value::as_u64).unwrap_or(0);
-        let issue = item.get("issue").and_then(Value::as_str).unwrap_or("");
-        let name = item.get("name").and_then(Value::as_str).map(|name| format!(" — {name}")).unwrap_or_default();
-        // The row id and its target share one ordering; only the displayed slide is one-based.
-        findings.push(Finding::new(targets.len() as u64, Severity::Warning, format!("Slide {}: {issue}{name}", slide + 1)));
+        // The row id and its target share one ordering.
+        findings.push(Finding::new(targets.len() as u64, Severity::Warning, finding_line(item)));
         targets.push((slide, item.get("shape").and_then(Value::as_u64)));
     }
     (findings, targets)
@@ -90,5 +103,24 @@ pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
     let (findings, targets) = findings(app);
     if dialog.findings != findings || dialog.targets != targets {
         dialog.set_findings(findings, targets);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    /// QA: the Accessibility Checker's findings read in Japanese in the Japanese interface.
+    #[test]
+    fn findings_are_translated() {
+        crate::i18n::set_current(crate::i18n::Lang::from_code("ja").unwrap());
+        let alt = super::finding_line(&json!({"slide": 1, "shape": 3, "name": "Picture 2", "issue": "Missing alternative text"}));
+        let contrast = super::finding_line(&json!({"slide": 0, "issue": "Hard-to-read text contrast", "contrast": 2.04}));
+        let title = super::finding_line(&json!({"slide": 2, "issue": "Missing slide title"}));
+        crate::i18n::set_current(crate::i18n::Lang::EN);
+        assert_eq!(alt, "スライド 2: 代替テキストがありません — Picture 2");
+        assert_eq!(contrast, "スライド 1: 読みにくい文字のコントラスト (2.0:1)");
+        assert_eq!(title, "スライド 3: スライド タイトルがありません");
+        assert_eq!(super::finding_line(&json!({"slide": 0, "issue": "Missing slide title"})), "Slide 1: Missing slide title");
     }
 }

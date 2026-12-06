@@ -1,4 +1,4 @@
-//! App selection mapping, section fold identity, rename isolation and Outline placeholders.
+//! App selection mapping, section fold identity, rename isolation, Outline placeholders and the Outline's keys.
 
 use craft::behavior::PartKey;
 use craft::ui::runtime::inspect;
@@ -284,8 +284,9 @@ fn the_outline_view_leaves_footer_date_and_slide_number_out() {
     assert!(h.query_all_by_role_and_label(Role::TextInput, words.slide_title.as_str()).next().is_some());
     // The body is a multi-line field, which the framework exposes with its own role.
     assert!(h.query_all_by_role_and_label(Role::MultilineTextInput, words.slide_text.as_str()).next().is_some());
-    for text in included {
-        assert!(values.contains(&text), "title and body belong in the Outline");
+    // Each paragraph is a line of its own in the Outline.
+    for text in included.iter().flat_map(|text| text.split('\n')) {
+        assert!(values.iter().any(|value| value == text), "title and body belong in the Outline");
     }
     for text in excluded {
         assert!(!values.contains(&text), "footer, date and slide number stay out of Outline fields");
@@ -332,4 +333,210 @@ fn the_outline_gives_every_slide_a_title_field_and_wraps_long_paragraphs() {
         .find(|node| node.value().is_some_and(|value| value == long.trim()))
         .expect("the long body shows in the Outline");
     assert!(body.rect().height() > 2.0 * line, "the long paragraph wraps: {} against a title line of {line}", body.rect().height());
+}
+
+/// The Outline on the editor's pane, from a deck of a title slide and one "titleAndContent" slide per `(title, body)`.
+fn outline_harness(slides: &[(&str, &str)]) -> Harness<'static, Framed> {
+    let mut s = Session::with_new();
+    for (title, body) in slides {
+        s.execute("slide.new", &json!({"layout": "titleAndContent", "title": title, "body": body})).unwrap();
+    }
+    let mut h = crate::test_harness::harness_framed(
+        s,
+        Services::default(),
+        Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0),
+        |app, ui| {
+            app.logic(ui.ctx());
+            crate::panels::show_editor(app, ui);
+        },
+    );
+    h.state_mut().ui.view = crate::ViewMode::Outline;
+    h.run_steps(3);
+    h
+}
+
+/// Puts the caret in a line of slide `slide` at byte `caret`: its title, or paragraph `para` of its body.
+fn focus_line(h: &mut Harness<'_, Framed>, slide: usize, title: bool, para: usize, caret: usize) {
+    let st = h.state().session.active().unwrap();
+    let s = &st.doc.slides[slide];
+    let shape = s
+        .shapes
+        .iter()
+        .find(|x| if title { x.ph_type().is_some_and(|k| k.is_title()) } else { x.ph_type().is_some_and(|k| !k.is_title() && !k.is_footer_kind()) })
+        .map(|x| x.id.0);
+    let key = (st.uid, s.id.0, shape, para, title);
+    h.ctx.data_mut(|d| d.insert_temp(super::pending_focus_id(key.0), super::FocusLine { key, caret, passes: 6 }));
+    h.run_steps(6);
+}
+
+fn press(h: &mut Harness<'_, Framed>, key: egui::Key, modifiers: egui::Modifiers) {
+    h.key_press_modifiers(modifiers, key);
+    h.run_steps(3);
+}
+
+fn type_text(h: &mut Harness<'_, Framed>, text: &str) {
+    h.event(egui::Event::Text(text.into()));
+    h.run_steps(3);
+}
+
+/// The outline writes a line's typing to the slide when the line loses the caret.
+fn blur(h: &mut Harness<'_, Framed>) {
+    let focused = h.ctx.memory(|m| m.focused()).expect("a line of the outline has the caret");
+    h.ctx.memory_mut(|m| m.surrender_focus(focused));
+    h.run_steps(3);
+}
+
+/// Each slide's title and body lines as (level, text).
+fn outline_of(h: &Harness<'_, Framed>) -> Vec<(String, Vec<(u8, String)>)> {
+    let doc = &h.state().session.active().unwrap().doc;
+    doc.slides
+        .iter()
+        .map(|s| {
+            let body = s
+                .shapes
+                .iter()
+                .find(|x| x.ph_type().is_some_and(|k| !k.is_title() && !k.is_footer_kind()))
+                .and_then(|x| x.text.as_ref())
+                .map(|t| t.paragraphs.iter().filter(|p| !p.is_empty()).map(|p| (p.level, p.text())).collect())
+                .unwrap_or_default();
+            (s.title(), body)
+        })
+        .collect()
+}
+
+fn lines(v: &[(u8, &str)]) -> Vec<(u8, String)> {
+    v.iter().map(|(level, text)| (*level, (*text).to_string())).collect()
+}
+
+fn no_shape_error(h: &Harness<'_, Framed>) {
+    assert!(h.state().status.as_ref().is_none_or(|(m, _)| !m.contains("no such shape")), "{:?}", h.state().status);
+}
+
+/// QA ppt-l2-outline-view: Enter in a body line starts a line at the same level, Tab moves it a level down and
+/// Shift+Tab a level up (never read as a plain Tab), and the caret stays in the line: what is typed next lands there,
+/// not in another field the focus moved on to.
+#[test]
+fn outline_tab_and_shift_tab_change_the_level_and_keep_the_caret() {
+    let mut h = outline_harness(&[("First", "")]);
+    focus_line(&mut h, 1, false, 0, 0);
+    type_text(&mut h, "Point");
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&mut h, "Detail");
+    press(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    assert_eq!(outline_of(&h)[1].1, lines(&[(0, "Point"), (1, "Detail")]));
+    type_text(&mut h, "s");
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&mut h, "More");
+    blur(&mut h);
+    assert_eq!(outline_of(&h)[1].1, lines(&[(0, "Point"), (1, "Details"), (1, "More")]), "Enter keeps the level of the line");
+    focus_line(&mut h, 1, false, 2, 4);
+    press(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    assert_eq!(outline_of(&h)[1].1, lines(&[(0, "Point"), (1, "Details"), (0, "More")]), "Shift+Tab is not Tab");
+    type_text(&mut h, "!");
+    blur(&mut h);
+    assert_eq!(outline_of(&h)[1].1, lines(&[(0, "Point"), (1, "Details"), (0, "More!")]));
+    no_shape_error(&h);
+}
+
+/// Enter in a title starts a slide after it whose title is the text after the caret, and the caret goes to that title.
+#[test]
+fn outline_enter_in_a_title_adds_a_slide() {
+    let mut h = outline_harness(&[("Agenda", "Point")]);
+    focus_line(&mut h, 1, true, 0, 3);
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&mut h, "X");
+    blur(&mut h);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 3, "{outline:?}");
+    assert_eq!(outline[1], ("Age".to_string(), lines(&[(0, "Point")])));
+    assert_eq!(outline[2].0, "Xnda");
+}
+
+/// Tab on a title makes the slide text of the previous one: its title a first-level line at the end, its lines a level
+/// deeper; the slide goes away and the caret goes on at the end of the demoted line.
+#[test]
+fn outline_tab_on_a_title_demotes_the_slide() {
+    let mut h = outline_harness(&[("First", "A"), ("Second", "B\n\tC")]);
+    focus_line(&mut h, 2, true, 0, 6);
+    press(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    type_text(&mut h, "!");
+    blur(&mut h);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 2, "{outline:?}");
+    assert_eq!(outline[1], ("First".to_string(), lines(&[(0, "A"), (0, "Second!"), (1, "B"), (2, "C")])));
+}
+
+/// Shift+Tab on a first-level line makes it the title of a new slide after this one, with the lines after it a level
+/// up as its text.
+#[test]
+fn outline_shift_tab_on_a_first_level_line_makes_a_slide() {
+    let mut h = outline_harness(&[("First", "A\nB\n\tC")]);
+    focus_line(&mut h, 1, false, 1, 1);
+    press(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 3, "{outline:?}");
+    assert_eq!(outline[1], ("First".to_string(), lines(&[(0, "A")])));
+    assert_eq!(outline[2], ("B".to_string(), lines(&[(0, "C")])));
+    assert_eq!(h.state().session.active().unwrap().selection.slide, 2);
+}
+
+/// QA ppt-l2-outline-view: in the body of a slide that isn't the current one, Enter then Tab demotes the new line, and
+/// Shift+Tab on a first-level line makes it a slide. Tab used to fail with "invalid parameters for text.set: no such
+/// shape" (the text went to the current slide).
+#[test]
+fn outline_tab_and_shift_tab_work_on_a_slide_that_is_not_current() {
+    let mut h = outline_harness(&[("First", ""), ("Second", "")]);
+    focus_line(&mut h, 2, false, 0, 0);
+    // Another slide is chosen while the line keeps the caret.
+    h.state_mut().run("slide.go", json!({"index": 0})).unwrap();
+    h.run_steps(2);
+    type_text(&mut h, "Point");
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    h.state_mut().run("slide.go", json!({"index": 1})).unwrap();
+    h.run_steps(2);
+    press(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    type_text(&mut h, "Detail");
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    type_text(&mut h, "Schedule");
+    // The new line is at the level of "Detail": the first Shift+Tab takes it to the first level, the second makes it a slide.
+    press(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    press(&mut h, egui::Key::Tab, egui::Modifiers::SHIFT);
+    no_shape_error(&h);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 4, "{outline:?}");
+    assert_eq!(outline[1], ("First".to_string(), vec![]));
+    assert_eq!(outline[2], ("Second".to_string(), lines(&[(0, "Point"), (1, "Detail")])));
+    assert_eq!(outline[3].0, "Schedule");
+}
+
+/// Typing in a line, then choosing another slide before the line loses the caret, writes the text to the line's own
+/// shape.
+#[test]
+fn outline_typing_commits_to_its_own_slide_after_switching_slides() {
+    let mut h = outline_harness(&[("First", ""), ("Second", "")]);
+    focus_line(&mut h, 2, false, 0, 0);
+    type_text(&mut h, "Kept");
+    h.state_mut().run("slide.go", json!({"index": 1})).unwrap();
+    h.run_steps(2);
+    blur(&mut h);
+    no_shape_error(&h);
+    let outline = outline_of(&h);
+    assert_eq!(outline[1].1, vec![]);
+    assert_eq!(outline[2].1, lines(&[(0, "Kept")]));
+}
+
+/// Enter after a title makes a slide; Tab on its empty title demotes it into the previous slide's text and the caret
+/// stays on that line, so what is typed next lands there.
+#[test]
+fn outline_tab_on_a_new_title_keeps_typing_in_the_previous_slide() {
+    let mut h = outline_harness(&[("First", "")]);
+    focus_line(&mut h, 1, true, 0, 5);
+    press(&mut h, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(outline_of(&h).len(), 3, "Enter after the title makes a slide");
+    press(&mut h, egui::Key::Tab, egui::Modifiers::NONE);
+    type_text(&mut h, "Point");
+    blur(&mut h);
+    let outline = outline_of(&h);
+    assert_eq!(outline.len(), 2, "{outline:?}");
+    assert_eq!(outline[1], ("First".to_string(), lines(&[(0, "Point")])));
 }

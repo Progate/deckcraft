@@ -16,9 +16,12 @@ use deckcraft_model::style::{PictureFill, PictureMode};
 use super::color_row::color_row_named;
 use super::{SlideApp, Ui, Value, cref_param, json, run};
 
-/// Edits the current slide's background and its master-graphics visibility.
+/// Edits the background of the current slide (or of the master or layout in Slide Master view)
+/// and its master-graphics visibility.
 pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
-    let bg = app.session.active().and_then(|d| d.current_slide().and_then(|s| s.background.clone()));
+    // Reading the current slide's background in Slide Master view hid the solid fill's colour
+    // picker there, since the commands below write to the master or layout shown.
+    let bg = app.session.active().and_then(|d| deckcraft_engine::cmd::design::background_of(&d.doc, &d.selection, None));
     let fill = match &bg {
         Some(deckcraft_model::Background::Fill { fill }) => Some(fill.clone()),
         _ => None,

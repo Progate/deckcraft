@@ -298,6 +298,17 @@ impl Session {
             }
             ToolKind::Select => {}
         }
+        // Shift+click in another cell of the table being edited (or whose cells are selected)
+        // selects the cells from the edited cell to the clicked one, as in PowerPoint.
+        if mods.shift
+            && let Some((id, anchor, text)) = self.cell_anchor()
+            && let Some(cell) = self.table_cell_near(id, p).filter(|c| *c != anchor || text.is_none())
+            && self.hit_test(p, tol).is_some_and(|h| matches!(h, Hit::Shape { id: hid, .. } if hid == id))
+        {
+            self.select_cell_range(id, anchor, cell)?;
+            self.tool.drag = Some(Drag::Cells { id, anchor, text, click: None });
+            return Ok(json!({"cells": [[anchor.0, anchor.1], [cell.0, cell.1]]}));
+        }
         // Clicking inside the text being edited moves the caret / starts a text selection.
         let before = self.text_selection();
         let canonical_transform = matches!(transform_hit, Some(Some(Hit::Resize { .. } | Hit::Rotate { .. })));
@@ -445,7 +456,13 @@ impl Session {
                     sel.cells = None;
                 })?;
                 let duplicate = mods.alt && origs.len() == ids.len();
-                self.tool.drag = Some(Drag::Move { ids, start: p, origs, moved: false, duplicate, enter_text });
+                // A press inside a table's cells selects cells when dragged (the table moves from
+                // its edge), as in PowerPoint; without this a drag across cells moved the whole table.
+                let anchor = if table && !toggle { self.table_cell_inside(id, p, tol) } else { None };
+                self.tool.drag = Some(match anchor {
+                    Some(anchor) => Drag::Cells { id, anchor, text: None, click: enter_text },
+                    None => Drag::Move { ids, start: p, origs, moved: false, duplicate, enter_text },
+                });
                 // Format Painter applies on click.
                 if self.painter.is_some() && !toggle {
                     let _ = self.execute("format.painterApply", &json!({"ids": [id]}));
@@ -479,7 +496,7 @@ impl Session {
         self.tool.glue = None;
         let mut out = Value::Null;
         match drag {
-            Some(Drag::Move { moved: false, enter_text: Some((id, at)), .. })
+            Some(Drag::Move { moved: false, enter_text: Some((id, at)), .. } | Drag::Cells { click: Some((id, at)), .. })
                 // Plain click on text: caret at the click (in a table, in the clicked cell).
                 if self.edit_text_at(id, at)? => {
                     out = json!({"editing": id});

@@ -109,7 +109,10 @@ enum BgOp {
     Adjust,
 }
 
-fn background_of(doc: &Presentation, sel: &crate::Selection, index: Option<usize>) -> Option<Background> {
+/// The background being edited: the master or layout shown in Slide Master view, a notes or
+/// handout master, else slide `index` (the current slide when `None`). Format Background reads
+/// this, so in Slide Master view it shows the master's or layout's background, not the slide's.
+pub fn background_of(doc: &Presentation, sel: &crate::Selection, index: Option<usize>) -> Option<Background> {
     match sel.target {
         Target::Master { master } => doc.masters.get(master).and_then(|m| m.background.clone()),
         Target::Layout { master, layout } => doc.masters.get(master).and_then(|m| m.layouts.get(layout)).and_then(|l| l.background.clone()),

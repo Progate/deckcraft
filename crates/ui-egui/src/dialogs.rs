@@ -176,7 +176,7 @@ pub(crate) const FORMS: &[(&str, FormSpec)] = &[
     ("chartData", FormSpec::new(chart_data::open, chart_data::finish, true)),
     ("reuseSlides", FormSpec::new(reuse_slides::open, reuse_slides::finish, true)),
     ("chartTitles", FormSpec::new(chart_titles::open, chart_titles::finish, true)),
-    ("chartFormat", FormSpec::new(chart_format::open, chart_format::finish, true)),
+    ("chartFormat", FormSpec { each_pass: Some(chart_format::each_pass), ..FormSpec::new(chart_format::open, chart_format::finish, true) }),
     ("inspect", FormSpec { each_pass: Some(inspect::each_pass), ..FormSpec::new(inspect::open, inspect::finish, false) }),
     ("generalOptions", FormSpec::new(protect::general_options::open, protect::general_options::finish, true)),
     ("unlockPassword", FormSpec::new(protect::unlock::open, protect::unlock::finish, true)),

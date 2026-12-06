@@ -379,3 +379,31 @@ fn clocks_and_pointers_with_hostile_numbers_are_harmless() {
     ];
     assert_eq!(r.show.target(&r.pres, &tl, &bad, &|_| true), None);
 }
+
+/// QA ppt-l13-zoom: clicking a summary zoom's picture shows its part, and after the part's last
+/// slide the show comes back to the zoom slide (Return to Zoom), not on to the next part.
+#[test]
+fn a_zoom_picture_returns_to_the_zoom_after_its_part() {
+    let mut picture = shape(5);
+    picture.click = Some(deckcraft_model::text::Hyperlink {
+        action: Action::Slide { slide: SlideId(1001) },
+        tooltip: String::new(),
+        highlight_click: false,
+        sound: None,
+        stop_sound: false,
+        zoom_return: Some(SlideId(1002)),
+    });
+    let slides = vec![
+        slide(1000, vec![picture], vec![], true),
+        slide(1001, vec![shape(6)], vec![], true),
+        slide(1002, vec![shape(7)], vec![], true),
+        slide(1003, vec![shape(8)], vec![], true),
+    ];
+    let pres = Presentation { slides, ..Default::default() };
+    let mut r = Run::new(pres, vec![vec![hit(5, to_slide(1001))], vec![hit(6, None)], vec![hit(7, None)], vec![hit(8, None)]]);
+    assert_eq!(r.click(), Click::Show(ShowAction::Slide(1)), "the picture zooms into its part");
+    let pres = r.pres.clone();
+    assert_eq!(r.show.next(&pres), ShowAction::Slide(2), "on through the part");
+    assert_eq!(r.show.next(&pres), ShowAction::Slide(0), "back to the zoom after the part's last slide");
+    assert_eq!(r.show.next(&pres), ShowAction::Slide(1), "the zoom slide then goes on as usual");
+}

@@ -32,5 +32,6 @@ mod table_styles;
 mod tags;
 mod transition_xml;
 mod trigger_steps;
+mod zoom;
 
 mod picture_backing;

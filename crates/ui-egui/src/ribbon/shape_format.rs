@@ -183,11 +183,9 @@ pub(crate) fn shape_format(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .trailing_icon(DisclosureGlyph::menu_button())
             .popup(PopupKind::Menu)
             .show(ui);
-        Menu::new(tl!("Decorative Text Styles")).opened_by(&styles.response, Trigger::Click).show(ui, |ui, _| {
-            for (style, name) in deckcraft_engine::cmd::insert::WORD_ART_STYLES.iter().enumerate() {
-                MenuItem::command(CommandRef::with_params("format.wordArtStyle", json!({"style": style}))).label(tl!(*name)).show(ui);
-            }
-        });
+        Menu::new(tl!("Decorative Text Styles"))
+            .opened_by(&styles.response, Trigger::Click)
+            .show(ui, |ui, cx| super::insert::word_art_gallery(app, ui, cx, "format.wordArtStyle"));
         Stack::new().show(ui, |ui, _| {
             let response = Button::new(tl!("Text Fill"))
                 .icon(Icon::TextFill.id())

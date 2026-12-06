@@ -1821,3 +1821,27 @@ fn interface_text_in_every_shipped_script_has_ink() {
     }
     h.run_steps(1);
 }
+
+/// QA: Ctrl+S reports the save in the status bar, as the Save button does, and leaves the
+/// presentation clean.
+#[test]
+fn ctrl_s_reports_the_save() {
+    let path = std::env::temp_dir().join(format!("deckcraft-ctrl-s-{}.pptx", std::process::id()));
+    let mut session = Session::with_new();
+    session.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+    session.execute("slide.new", &json!({})).unwrap();
+    let mut h = crate::test_harness::harness_with(
+        session,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)),
+        |_| {},
+    );
+    h.run_steps(2);
+    h.state_mut().status = None;
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    h.run_steps(3);
+    let status = h.state().status.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    assert!(status.starts_with("Saved"), "status: {status:?}");
+    assert!(!h.state().session.active().unwrap().is_dirty());
+}

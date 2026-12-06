@@ -118,4 +118,29 @@ mod alt_text_tests {
             assert!(!shape.decorative);
         }
     }
+
+    /// QA: the description box has the caret when the dialog opens, so typing lands there at once.
+    #[test]
+    fn typing_goes_into_the_description_straight_away() {
+        use egui_kittest::kittest::Queryable as _;
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        let id = session.execute("shape.insert", &json!({"preset": "rect", "rect": [50, 50, 100, 100]})).unwrap()["id"].as_u64().unwrap();
+        session.execute("edit.select", &json!({"ids": [id]})).unwrap();
+        let mut h = crate::test_harness::harness_with(
+            session,
+            Services::default(),
+            Harness::<SlideApp>::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0),
+            |_| {},
+        );
+        h.run_steps(2);
+        h.state_mut().open_dialog("altText", json!({}));
+        h.run_steps(3);
+        h.event(egui::Event::Text("A red square".into()));
+        h.run_steps(2);
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        let shape = h.state().session.doc().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap();
+        assert_eq!(shape.descr, "A red square");
+    }
 }

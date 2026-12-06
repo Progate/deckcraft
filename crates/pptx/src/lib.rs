@@ -12,6 +12,7 @@ mod convert;
 mod extras;
 mod protect;
 mod xml;
+mod zoom;
 
 pub use craft_pptx::MAX_TAG_BYTES;
 pub use extras::notes_master_shapes;
@@ -1013,7 +1014,7 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
 pub fn export(p: &Presentation) -> Result<Vec<u8>, PptxError> {
     check_table_caps(p)?;
     let bytes = craft_pptx::export(&to_craft(p), &DeckDefaults)?;
-    extras::patch_package(p, patch_exported_slides(p, bytes)?)
+    extras::patch_package(p, zoom::patch_package(p, patch_exported_slides(p, bytes)?)?)
 }
 
 /// Write a package for `ext`: `potx` (template) and `ppsx` (slide show) differ from `pptx` only in
@@ -1022,7 +1023,7 @@ pub fn export_as(p: &Presentation, ext: &str) -> Result<Vec<u8>, PptxError> {
     check_table_caps(p)?;
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     let bytes = craft_pptx::export_as(&to_craft(p), &DeckDefaults, &ext)?;
-    extras::patch_package(p, patch_exported_slides(p, bytes)?)
+    extras::patch_package(p, zoom::patch_package(p, patch_exported_slides(p, bytes)?)?)
 }
 
 /// The craft-pptx presentation to write: automatic clips get their Play effect and Mark as Final
