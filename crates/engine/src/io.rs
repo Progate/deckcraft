@@ -39,6 +39,13 @@ pub(crate) fn process_tag() -> u32 {
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    write_file_unless(path, bytes, || false).map(|_| ())
+}
+
+/// [`write_file`] の本体。一時ファイルを書き終えてから名前を付け替える直前に `superseded` を聞き、
+/// `true` なら付け替えずに一時ファイルを消して `Ok(false)` を返す（書いたら `Ok(true)`）
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn write_file_unless(path: &str, bytes: &[u8], superseded: impl FnOnce() -> bool) -> Result<bool, String> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -58,12 +65,58 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
     };
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
+    if written.is_ok() && superseded() {
+        let _ = std::fs::remove_file(&tmp);
+        return Ok(false);
+    }
     let result = written.and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
         return Err(err(e));
     }
-    Ok(())
+    Ok(true)
+}
+
+/// 文書のファイルへの保存の順番。パスごとに、最後に受け付けた保存の番号を持つ
+fn save_order() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static ORDER: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(Default::default)
+}
+
+/// `path` への文書の保存を受け付け、その番号を返す。中身を取り出したときに呼ぶ。
+///
+/// 自動保存は中身の取り出しを画面の側で、書き込みを別のスレッドで行う。そのあいだに Ctrl+S が新しい中身を
+/// 書くと、遅れて書き終えた自動保存が古い中身で上書きしてしまう。番号を中身を取り出した順に振り、
+/// [`write_file_in_order`] が自分より新しい番号の保存があれば書かないことで、ファイルには必ず最後に
+/// 取り出した中身が残る。
+pub fn save_ticket(path: &str) -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let ticket = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut order = save_order().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    order.insert(path.to_string(), ticket);
+    ticket
+}
+
+/// `ticket`（[`save_ticket`]）の保存として `path` に書く。あとから受け付けた保存があれば書かずに
+/// `Ok(false)` を返す（そちらが新しい中身を書く）
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub fn write_file_in_order(path: &str, bytes: &[u8], ticket: u64) -> Result<bool, String> {
+    // 番号を確かめてから名前を付け替え終えるまで順番の表を握る。確かめたあとに別の保存が先に付け替えて、
+    // そのあとにこちらが古い中身で付け替える、という入れ違いを起こさないため
+    let mut guard = None;
+    let written = write_file_unless(path, bytes, || {
+        let order = save_order().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let newer = order.get(path).is_some_and(|t| *t != ticket);
+        guard = Some(order);
+        newer
+    });
+    drop(guard);
+    written
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub fn write_file_in_order(path: &str, _bytes: &[u8], _ticket: u64) -> Result<bool, String> {
+    Err(format!("{path}: saving to a path is not available in the browser"))
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

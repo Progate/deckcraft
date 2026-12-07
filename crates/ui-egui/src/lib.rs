@@ -15,6 +15,7 @@ macro_rules! tl {
 }
 
 pub mod animtimeline;
+pub mod autosave;
 pub mod backstage;
 pub mod canvas;
 pub mod control;
@@ -284,6 +285,9 @@ pub struct UiState {
     pub comment_focus: Option<(usize, usize)>,
     /// Quick Access Toolbar buttons, left to right.
     pub qat: Vec<qat::QatItem>,
+    /// 学習者がタイトルバーの［自動保存］スイッチで選んだ値。選んでいなければ `None`（アプリの既定値に従う）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autosave: Option<bool>,
 }
 
 impl Default for UiState {
@@ -315,6 +319,7 @@ impl Default for UiState {
             grayscale: false,
             comment_focus: None,
             qat: qat::defaults(),
+            autosave: None,
         }
     }
 }
@@ -413,6 +418,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("app.reuseSlidesDialog", "Reuse Slides…", None, "{keepFormatting?: bool}"),
     ("app.insertVideoDialog", "Video from File…", None, "{}"),
     ("app.saveAsDialog", "Save As…", None, "{}"),
+    ("app.autosave", "AutoSave", None, "{on?: bool}"),
     ("app.exportDialog", "Export…", None, "{}"),
     ("app.browseThemeDialog", "Browse for Themes…", None, "{}"),
     ("app.compareDialog", "Compare…", None, "{}"),
@@ -497,6 +503,8 @@ pub struct SlideApp {
     last_time: f64,
     /// When AutoRecover data was last written (seconds, egui time).
     pub last_recovery: f64,
+    /// 自動保存（[`autosave`]）
+    pub autosave: autosave::AutoSave,
     /// Quit was confirmed (changes saved or discarded): let the window close.
     pub quit_confirmed: bool,
     pub(crate) notes_buf: (u64, usize, notes::Draft),
@@ -606,6 +614,7 @@ impl SlideApp {
             fonts_ready: false,
             last_time: 0.0,
             last_recovery: 0.0,
+            autosave: autosave::AutoSave::default(),
             quit_confirmed: false,
             notes_buf: (0, usize::MAX, notes::Draft::default()),
             ui_fonts: uifonts::UiFonts::default(),
@@ -694,6 +703,11 @@ impl SlideApp {
     /// Run a command by id (UI commands here, everything else in the engine). Errors show in the
     /// status bar and are returned.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if matches!(id, "file.save" | "file.saveAs" | "file.saveTemplate")
+            && let Some(path) = params.get("path").and_then(Value::as_str)
+        {
+            self.autosave_before_save_as(path);
+        }
         let r = if UI_COMMANDS.iter().any(|c| c.0 == id) {
             self.run_ui(id, &params)
         } else {
@@ -756,6 +770,9 @@ impl SlideApp {
     /// File › Close and Ctrl+W: closes the active presentation, asking first when it has unsaved
     /// changes (Save, Don't Save, Cancel), as PowerPoint does.
     pub fn close_presentation(&mut self) {
+        if let Some(uid) = self.session.active().map(|d| d.uid) {
+            self.autosave_before_close(uid);
+        }
         match self.session.active() {
             None => {}
             Some(d) if d.is_dirty() => self.dialog = Some(dialogs::Dialog::new("close")),
@@ -1091,6 +1108,11 @@ impl SlideApp {
             "app.reuseSlidesDialog" => self.pick_and_reuse(p.get("keepFormatting").and_then(Value::as_bool).unwrap_or(false)),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
             "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
+            "app.autosave" => {
+                let on = self.flag(p, self.autosave_on());
+                self.set_autosave(on);
+                return Ok(json!({"on": self.autosave_on()}));
+            }
             "app.exportDialog" => self.dialog = Some(dialogs::Dialog::new("export")),
             "app.pasteSpecial" => self.dialog = Some(dialogs::Dialog::new("pasteSpecial")),
             "app.browseThemeDialog" => {
@@ -1272,7 +1294,13 @@ impl SlideApp {
         let mut last = None;
         for p in paths {
             match self.open_path(p) {
-                Ok(()) => last = Some(p),
+                Ok(()) => {
+                    // 起こしたときに受け取った文書は、自動保存の対象（R2）
+                    if let Some(st) = self.session.active_mut() {
+                        st.autosave = true;
+                    }
+                    last = Some(p);
+                }
                 Err(e) => failed.push((p.clone(), e)),
             }
         }
@@ -1367,6 +1395,7 @@ impl SlideApp {
         let suggested = format!("{name}.{ext}");
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
+                self.autosave_before_save_as(&path);
                 match self.session.execute("file.saveAs", &json!({"path": path})) {
                     Ok(_) => {
                         self.set_status(format!("Saved {path}"));
@@ -1670,8 +1699,14 @@ impl SlideApp {
         }
         self.collect_screenshots(ctx);
         self.issue_screenshots(ctx);
-        // Closing the window with unsaved changes asks first.
-        if ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed && self.session.documents().iter().any(|d| d.is_dirty()) {
+        // Closing the window with unsaved changes asks first. 自動保存の文書は、聞く前に書いておく
+        let closing = ctx.input(|i| i.viewport().close_requested()) && !self.quit_confirmed;
+        if closing {
+            for uid in self.session.documents().iter().map(|d| d.uid).collect::<Vec<_>>() {
+                self.autosave_before_close(uid);
+            }
+        }
+        if closing && self.session.documents().iter().any(|d| d.is_dirty()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.show = None;
             if self.dialog.as_ref().is_none_or(|d| d.id != "quit") {
@@ -1686,6 +1721,9 @@ impl SlideApp {
             {
                 self.set_status(format!("Couldn't save AutoRecover information: {e}"));
             }
+        }
+        if self.autosave_tick(now) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
         // On the web, dropped files can only be read asynchronously: the host reads them and
         // delivers them through `Services::inbox`, tagged with the request captured at the drop.
@@ -2543,8 +2581,11 @@ mod tests {
         );
         harness.run_steps(2);
         assert!(harness.state().dialog.is_none());
-        // Quick access: Home, Save, Export, each 24 points wide with 2 between, from x = 10.
-        let pos = egui::pos2(10.0 + 2.0 * 26.0 + 12.0, ribbon::TITLE_H / 2.0);
+        // Quick access: Home, Save, Export, each 24 points wide with 2 between, after the AutoSave
+        // switch (its On/Off label, then 8 points).
+        use egui_kittest::kittest::Queryable;
+        let start = harness.get_by_label("Off").rect().max.x as f32 + 2.0 + 8.0 + 2.0;
+        let pos = egui::pos2(start + 2.0 * 26.0 + 12.0, ribbon::TITLE_H / 2.0);
         harness.hover_at(pos);
         harness.run_steps(1);
         harness.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });

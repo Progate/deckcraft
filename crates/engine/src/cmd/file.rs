@@ -436,6 +436,11 @@ pub fn gif_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
     Ok(crate::gif_export::encode(doc, &crate::gif_export::GifOptions::from_params(p)?)?.bytes)
 }
 
+/// 開いている文書として書く形式か（`pptx`・`potx`・`ppsx`・`deckcraft`）。ほかは書き出したコピーになる
+pub fn is_document_format(format: &str) -> bool {
+    matches!(format, "pptx" | "potx" | "ppsx" | "deckcraft")
+}
+
 pub fn format_for_path(path: &str) -> &'static str {
     let l = path.to_ascii_lowercase();
     if l.ends_with(".pptx") {
@@ -484,18 +489,32 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"needsPath": true}));
     };
     let format = str_param(p, "format").unwrap_or(format_for_path(&path));
+    // PDF・画像・アウトライン（.txt）は書き出したコピーとして書き、開いている文書のパスも保存済みの印も
+    // 変えない（PowerPoint と同じ）。パスを移すと、自動保存と Ctrl+S がその .pdf などへ書き続けてしまう
+    if !is_document_format(format) {
+        let mut q = p.clone();
+        q["path"] = json!(path);
+        q["format"] = json!(format);
+        return export(s, &q);
+    }
     // Opened read-only past a password to modify: the file itself stays as it was.
     let st = s.doc()?;
     if st.lock == Some(crate::DocLock::ReadOnly) && st.path.as_deref() == Some(path.as_str()) {
         return Err(EngineError::Other("This presentation is read-only. Save a copy with Save As to keep your changes.".into()));
     }
+    let new_path = st.path.as_deref() != Some(path.as_str());
     let bytes = save_bytes(&st.doc, format)?;
-    write_file(&path, &bytes)?;
+    let ticket = crate::io::save_ticket(&path);
+    crate::io::write_file_in_order(&path, &bytes, ticket).map_err(EngineError::Other)?;
     let was_read_only = s.doc()?.lock == Some(crate::DocLock::ReadOnly);
     mark_saved(s, Some(path.clone()))?;
     if was_read_only {
         // The copy saved under a new name is the one being edited now.
         s.doc_mut()?.lock = None;
+    }
+    if new_path {
+        // 名前を付けて保存した先は、自動保存の対象になる（R2）
+        s.doc_mut()?.autosave = true;
     }
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }

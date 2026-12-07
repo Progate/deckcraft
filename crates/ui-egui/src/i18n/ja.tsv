@@ -2270,3 +2270,14 @@ warp	Wave 1	波: 下向き
 warp	Wave 2	波: 上向き
 warp	Wave 4	二重波 2
 	Slide {n}: {issue}	スライド {n}: {issue}
+	AutoSave	自動保存
+	On	オン
+	Off	オフ
+	AutoSave saves your changes to the file as you work	自動保存では、編集した内容がファイルに自動で保存されます
+	Save the presentation to turn on AutoSave	自動保存をオンにするには、プレゼンテーションを保存してください
+	AutoSave is off for this file. Save it with Save As to turn AutoSave on	このファイルでは自動保存はオフです。オンにするには、名前を付けて保存してください
+	AutoSave works with PowerPoint and DeckCraft presentations	自動保存は PowerPoint と DeckCraft のプレゼンテーションで使えます
+	AutoSave is off because this presentation is read-only	このプレゼンテーションは読み取り専用のため、自動保存はオフです
+	AutoSave is off because this presentation is marked as final	このプレゼンテーションは最終版のため、自動保存はオフです
+	AutoSave isn't available in the browser	ブラウザーでは自動保存を使えません
+	AutoSave couldn't save the presentation	自動保存でプレゼンテーションを保存できませんでした
