@@ -2077,14 +2077,23 @@ fn animations(app: &mut SlideApp, ui: &mut Ui) {
             }
         });
         let effect_rows = cur.as_ref().map(|c| animation_effect_rows(&c.effect, c.class, Some(c.option.as_str()))).unwrap_or_default();
-        let build = cur.as_ref().map(|c| text_build_id(c.text_build));
+        // ［段落別］（Sequence）は、選択中のアニメーションの対象のうち文字のある図形のもの。`animation.options` の
+        // textBuild は選択中のすべてのアニメーションに当たるので、出すかどうかも選択の先頭だけでなく全体で決める。
+        // 先頭が写真だと、文字のあるテキスト ボックスを Shift で足しても［段落別］が出なかった。
+        // 方向の選択肢（effect_rows）は先頭のアニメーションの効果のまま（コマンドが図形ごとに自分の効果の向きで当てる）
+        let text_anim = app.session.active().and_then(|d| {
+            let s = d.current_slide()?;
+            d.selection.shapes.iter().find_map(|id| {
+                let has_text = d.shape(*id).and_then(|sh| sh.text.as_ref()).is_some_and(|t| !t.is_empty());
+                s.animations.iter().find(|a| a.shape == *id && has_text).cloned()
+            })
+        });
+        let build = text_anim.as_ref().map(|c| text_build_id(c.text_build));
         let build_rows = marked_options(&["asOne", "byParagraph"], build);
         // An effect without directions (Fade, Appear…) on a shape with text still has the
         // Sequence options, as in PowerPoint: disabling the button with no direction left
         // By Paragraph out of reach.
-        let has_text = cur
-            .as_ref()
-            .is_some_and(|c| app.session.active().and_then(|d| d.shape(c.shape)).and_then(|sh| sh.text.as_ref()).is_some_and(|t| !t.is_empty()));
+        let has_text = text_anim.is_some();
         let r = big_button(ui, Icon::EffectOptions, "Effect\nOptions", !effect_rows.is_empty() || has_text);
         egui::Popup::menu(&r).show(|ui| {
             for &(o, on) in &effect_rows {
