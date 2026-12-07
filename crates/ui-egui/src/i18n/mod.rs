@@ -20,6 +20,7 @@
 mod catalog;
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use catalog::Catalog;
@@ -167,21 +168,55 @@ pub fn t(s: &str) -> &str {
 
 /// `s` in `lang`; strings without a translation come back unchanged.
 pub fn tr(lang: Lang, s: &str) -> &str {
-    lang.catalog().plain(s).unwrap_or(s)
+    // 上流の名前そのものの文は、組み込みのテーマ・配色・効果の名前（ファイルにはこの名前で書き、テーマを選ぶ鍵にも
+    // 使う）。画面ではアプリの名前として見せる
+    if s == deckcraft_engine::UPSTREAM_APP_NAME {
+        return deckcraft_engine::app_name();
+    }
+    with_app(lang.catalog().plain(s).unwrap_or(s))
+}
+
+/// 画面の文の `{app}` を、アプリの名前（[`deckcraft_engine::app_name`]）に替えた文。
+///
+/// 元の文と訳の表には名前を書かず `{app}` と書く（BrowserOS では「スライド」と見せ、上流の名前を出さないため）。
+/// [`t`] は `&str` を返すので、替えた文は名前と文の組ごとに 1 度だけ作って取っておく。画面の文の数は限られ、
+/// 名前は起動の最初に 1 度入れるだけなので、取っておく文は増え続けない
+pub fn with_app(s: &str) -> &str {
+    if !s.contains(APP) {
+        return s;
+    }
+    static FILLED: std::sync::Mutex<Option<HashMap<String, &'static str>>> = std::sync::Mutex::new(None);
+    let filled = fill_app(s, deckcraft_engine::app_name());
+    let mut cache = FILLED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some(done) = cache.get(&filled) {
+        return done;
+    }
+    let done: &'static str = Box::leak(filled.clone().into_boxed_str());
+    cache.insert(filled, done);
+    done
+}
+
+/// 画面の文の中の、アプリの名前の差し込み
+pub const APP: &str = "{app}";
+
+/// `s` の `{app}` を `name` に替える
+pub fn fill_app(s: &str, name: &str) -> String {
+    s.replace(APP, name)
 }
 
 /// `s` in the current language as worded for `context` (one of `catalog::CONTEXTS`), falling
 /// back to the plain translation and then to English.
 pub fn tc<'a>(context: &str, s: &'a str) -> &'a str {
-    current().catalog().in_context(context, s).unwrap_or(s)
+    with_app(current().catalog().in_context(context, s).unwrap_or(s))
 }
 
 /// A string the interface builds at run time (`format!`), translated when the whole string has
 /// an entry: effect and layout names from the model, labels chosen from a table.
 pub fn t_owned(s: String) -> String {
     match current().catalog().plain(&s) {
-        Some(x) => x.to_string(),
-        None => s,
+        Some(x) => with_app(x).to_string(),
+        None => with_app(&s).to_string(),
     }
 }
 
@@ -208,6 +243,8 @@ pub fn fmt(template: &str, args: &[(&str, &str)]) -> String {
         };
         match args.iter().find(|(key, _)| *key == name) {
             Some((_, value)) => out.push_str(value),
+            // 訳していない元の文を差し込みに使っても、アプリの名前は入る
+            None if name == "app" => out.push_str(deckcraft_engine::app_name()),
             None => {
                 out.push('{');
                 out.push_str(name);

@@ -81,7 +81,7 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
             .session
             .active()
             .map(|d| format!("{}{}{}", d.title(), if read_only { tl!(" - Read-Only") } else { "" }, if dirty { tl!(" — Edited") } else { "" }))
-            .unwrap_or_else(|| "DeckCraft".into());
+            .unwrap_or_else(|| deckcraft_engine::app_name().into());
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::t(&(title)), theme::font(13.0), t.text);
         // Right side.
         let mut right = ui.new_child(
@@ -1613,7 +1613,7 @@ fn design(app: &mut SlideApp, ui: &mut Ui) {
                     paint_theme_tile(p, r, th);
                 }
             },
-            |i| names.get(i).cloned().unwrap_or_default(),
+            |i| names.get(i).map(|n| crate::i18n::t(n).to_string()).unwrap_or_default(),
         ) && let Some(n) = names.get(i)
         {
             run(app, "design.theme", json!({"name": n}));

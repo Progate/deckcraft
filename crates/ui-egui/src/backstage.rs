@@ -218,12 +218,18 @@ impl Backstage {
     }
 }
 
+/// [`SAVE_TYPES`] のうち、画面に並べるもの。上流の独自の形式（.deckcraft）は拡張子が上流の名前なので、
+/// 包む側が名前を替えたとき（[`crate::upstream_branding`] でないとき）は並べない
+pub fn save_types() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+    SAVE_TYPES.iter().filter(|s| s.0 != "deckcraft" || crate::upstream_branding())
+}
+
 /// Save As and Change File Type: (id for [`SlideApp::export_as`], label, detail).
 pub const SAVE_TYPES: [(&str, &str, &str); 8] = [
     ("pptx", "PowerPoint Presentation (*.pptx)", "Opens in PowerPoint and other presentation apps"),
     ("potx", "PowerPoint Template (*.potx)", "A starting point for new presentations"),
     ("ppsx", "PowerPoint Show (*.ppsx)", "Opens straight into the slide show"),
-    ("deckcraft", "DeckCraft Presentation (*.deckcraft)", "DeckCraft's own format: everything is kept"),
+    ("deckcraft", "{app} Presentation (*.deckcraft)", "{app}'s own format: everything is kept"),
     ("pdf", "PDF (*.pdf)", "A fixed copy that keeps its layout on any device"),
     ("outline", "Outline (*.txt)", "The slide titles and bullet text as plain text"),
     ("png", "PNG Picture (*.png)", "The current slide as a picture"),
@@ -753,7 +759,7 @@ fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) 
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
         crate::dialogs::paint_logo(ui.painter(), r);
-        ui.label(RichText::new(tl!("DeckCraft")).font(theme::bold(24.0)).color(t.text));
+        ui.label(RichText::new(deckcraft_engine::app_name()).font(theme::bold(24.0)).color(t.text));
     });
     ui.add_space(18.0);
     ui.horizontal(|ui| {
@@ -794,8 +800,11 @@ fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) 
             }
         });
     }
-    ui.add_space(30.0);
-    ui.hyperlink_to("Join the ArtCraft community on Discord", deckcraft_engine::links::DISCORD);
+    // 上流のコミュニティは、上流の名前で動くときだけ（[`crate::upstream_branding`]）
+    if crate::upstream_branding() {
+        ui.add_space(30.0);
+        ui.hyperlink_to("Join the ArtCraft community on Discord", deckcraft_engine::links::DISCORD);
+    }
 }
 
 /// New: a blank presentation, then every theme and starter template, with a search box.
@@ -997,10 +1006,10 @@ fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcom
     ui.label(RichText::new(crate::i18n::t(&title)).font(theme::font(15.0)).color(t.text));
     dim(ui, path.as_deref().unwrap_or("Not saved yet"));
     ui.add_space(14.0);
-    let current = SAVE_TYPES.iter().find(|s| s.0 == bs.file_type).map_or(SAVE_TYPES[0].1, |s| s.1);
+    let current = save_types().find(|s| s.0 == bs.file_type).map_or(SAVE_TYPES[0].1, |s| s.1);
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("backstage_save_type").width(340.0).selected_text(crate::i18n::t(current)).show_ui(ui, |ui| {
-            for (id, label, _) in SAVE_TYPES {
+            for &(id, label, _) in save_types() {
                 if ui.selectable_label(bs.file_type == id, crate::i18n::t(label)).clicked() {
                     bs.file_type = id;
                 }
@@ -1133,9 +1142,9 @@ fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             dim(
                 ui,
                 if app.services.pick_save.is_some() {
-                    "DeckCraft prints through a PDF: it opens in your PDF viewer, where you choose the printer."
+                    "{app} prints through a PDF: it opens in your PDF viewer, where you choose the printer."
                 } else {
-                    "DeckCraft prints through a PDF: it downloads, ready to print from your browser or PDF viewer."
+                    "{app} prints through a PDF: it downloads, ready to print from your browser or PDF viewer."
                 },
             );
             ui.add_space(14.0);
@@ -1386,7 +1395,7 @@ fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                 ExportTask::FileType => {
                     ui.label(RichText::new(tl!("Change File Type")).font(theme::font(16.0)).color(t.text));
                     ui.add_space(8.0);
-                    for (id, label, detail) in SAVE_TYPES.iter().filter(|s| s.0 != "pdf") {
+                    for (id, label, detail) in save_types().filter(|s| s.0 != "pdf") {
                         let selected = bs.file_type == *id;
                         let (rect, resp) = ui.allocate_exact_size(vec2(520.0, 46.0), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, *label));
@@ -1463,7 +1472,7 @@ fn account(app: &mut SlideApp, ui: &mut Ui) {
                 });
             ui.add_space(16.0);
             heading(ui, "User Information");
-            dim(ui, "DeckCraft has no accounts: there is nothing to sign in to, and your presentations stay on your device.");
+            dim(ui, "{app} has no accounts: there is nothing to sign in to, and your presentations stay on your device.");
             // The user name new comments are by (File › Options › General in PowerPoint).
             ui.horizontal(|ui| {
                 ui.label(tl!("User name:"));
@@ -1476,23 +1485,18 @@ fn account(app: &mut SlideApp, ui: &mut Ui) {
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
                 crate::dialogs::paint_logo(ui.painter(), r);
-                ui.label(RichText::new(tl!("DeckCraft")).font(theme::bold(24.0)).color(t.text));
+                ui.label(RichText::new(deckcraft_engine::app_name()).font(theme::bold(24.0)).color(t.text));
             });
             dim(ui, &crate::dialogs::version_line());
             dim(ui, "Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.");
             ui.add_space(14.0);
-            if task(
-                ui,
-                Icon::Help,
-                "About DeckCraft",
-                "About DeckCraft",
-                "The version, the people and models who built it, and where to find us.",
-                true,
-            ) {
+            if task(ui, Icon::Help, "About {app}", "About {app}", "The version, the people and models who built it, and where to find us.", true) {
                 let _ = app.run("app.about", json!({}));
             }
-            ui.hyperlink_to("Join our community on Discord", deckcraft_engine::links::DISCORD);
-            ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
+            if crate::upstream_branding() {
+                ui.hyperlink_to("Join our community on Discord", deckcraft_engine::links::DISCORD);
+                ui.hyperlink_to("Source on GitHub", deckcraft_engine::links::GITHUB);
+            }
         });
     });
 }

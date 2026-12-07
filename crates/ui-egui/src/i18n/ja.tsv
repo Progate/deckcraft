@@ -39,7 +39,7 @@
 	A photo album holds at most 48 pictures or text boxes	フォト アルバムには画像とテキスト ボックスを 48 個まで入れられます
 	A starting point for new presentations	新しいプレゼンテーションのひな形になります
 	About	情報
-	About DeckCraft	DeckCraft について
+	About {app}	{app} について
 	Accent 1	アクセント 1
 	Accent 2	アクセント 2
 	Accent 3	アクセント 3
@@ -542,11 +542,11 @@
 	Decaying Wave	減衰波
 	Decimal	小数点揃え
 	Decimal Tab	小数点揃えタブ
-	DeckCraft has no accounts: there is nothing to sign in to, and your presentations stay on your device.	DeckCraft にはアカウントがありません。サインインは不要で、プレゼンテーションはこの端末に保存されます。
-	DeckCraft Presentation (*.deckcraft)	DeckCraft プレゼンテーション (*.deckcraft)
-	DeckCraft prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	DeckCraft は PDF を経由して印刷します。ダウンロードした PDF をブラウザーや PDF ビューアーから印刷してください。
-	DeckCraft prints through a PDF: it opens in your PDF viewer, where you choose the printer.	DeckCraft は PDF を経由して印刷します。PDF ビューアーで開くので、そこでプリンターを選んでください。
-	DeckCraft's own format: everything is kept	DeckCraft 独自の形式: すべての情報を保持します
+	{app} has no accounts: there is nothing to sign in to, and your presentations stay on your device.	{app} にはアカウントがありません。サインインは不要で、プレゼンテーションはこの端末に保存されます。
+	{app} Presentation (*.deckcraft)	{app} プレゼンテーション (*.deckcraft)
+	{app} prints through a PDF: it downloads, ready to print from your browser or PDF viewer.	{app} は PDF を経由して印刷します。ダウンロードした PDF をブラウザーや PDF ビューアーから印刷してください。
+	{app} prints through a PDF: it opens in your PDF viewer, where you choose the printer.	{app} は PDF を経由して印刷します。PDF ビューアーで開くので、そこでプリンターを選んでください。
+	{app}'s own format: everything is kept	{app} 独自の形式: すべての情報を保持します
 	Decrease Font Size	フォント サイズの縮小
 	Decrease List Level	インデントを減らす
 	Default Section	既定のセクション
@@ -1373,7 +1373,7 @@
 	Presented by a speaker (full screen)	発表者として使用する (フル スクリーン表示)
 	Presenter Notes	発表者ノート
 	Presenter View	発表者ツール
-	Presenter View — DeckCraft	発表者ツール — DeckCraft
+	Presenter View — {app}	発表者ツール — {app}
 	Presenter\nView	発表者\nツール
 	Preserve	保存
 	Preset gradients	既定のグラデーション
@@ -2276,7 +2276,7 @@ warp	Wave 4	二重波 2
 	AutoSave saves your changes to the file as you work	自動保存では、編集した内容がファイルに自動で保存されます
 	Save the presentation to turn on AutoSave	自動保存をオンにするには、プレゼンテーションを保存してください
 	AutoSave is off for this file. Save it with Save As to turn AutoSave on	このファイルでは自動保存はオフです。オンにするには、名前を付けて保存してください
-	AutoSave works with PowerPoint and DeckCraft presentations	自動保存は PowerPoint と DeckCraft のプレゼンテーションで使えます
+	AutoSave works with PowerPoint presentations	自動保存は PowerPoint のプレゼンテーションで使えます
 	AutoSave is off because this presentation is read-only	このプレゼンテーションは読み取り専用のため、自動保存はオフです
 	AutoSave is off because this presentation is marked as final	このプレゼンテーションは最終版のため、自動保存はオフです
 	AutoSave isn't available in the browser	ブラウザーでは自動保存を使えません
@@ -2287,3 +2287,6 @@ warp	Wave 4	二重波 2
 	Close the dialog, then press Done again	ダイアログを閉じてから、もう一度［できた！］を押してください
 	Wait for the file to open, then press Done again	ファイルを開き終えてから、もう一度［できた！］を押してください
 	Finish moving the shape, then press Done again	図形の操作を終えてから、もう一度［できた！］を押してください
+	{name}: {app} can't open this kind of file	{name}: {app} ではこの種類のファイルを開けません
+	{app} can't export “{format}”	{app} では「{format}」に書き出せません
+	{app} can't find “{text}”.	{app} では「{text}」が見つかりません。

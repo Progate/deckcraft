@@ -202,7 +202,7 @@ fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'stati
         FilePurpose::Open => open_command(name),
         FilePurpose::Infer => infer_command(name, bytes),
     };
-    cmd.ok_or_else(|| format!("{name}: DeckCraft can't open this kind of file"))
+    cmd.ok_or_else(|| i18n::fmt(tl!("{name}: {app} can't open this kind of file"), &[("name", name)]))
 }
 
 /// How long a transient status message stays visible.
@@ -407,7 +407,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         Some("Cmd+P"),
         "{layout?, perPage?, slides?, includeHidden?, frame?, paper?: letter|a4|legal|a3, orientation?: portrait|landscape}",
     ),
-    ("app.about", "About DeckCraft", None, "{}"),
+    ("app.about", "About {app}", None, "{}"),
     ("app.palette", "Command Palette", Some("Cmd+Shift+P"), "{}"),
     ("app.preferences", "Preferences…", Some("Cmd+,"), "{}"),
     ("app.openDialog", "Open…", None, "{purpose?}"),
@@ -806,7 +806,7 @@ impl SlideApp {
             "deckcraft" => ("deckcraft", "deckcraft", false),
             "gif" => ("gif", "gif", false),
             other => {
-                self.set_status(format!("DeckCraft can't export “{other}”"));
+                self.set_status(i18n::fmt(tl!("{app} can't export “{format}”"), &[("format", other)]));
                 return false;
             }
         };
@@ -1391,7 +1391,9 @@ impl SlideApp {
 
     pub fn save_as_dialog(&mut self, format: &str) {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
-        let ext = if matches!(format, "pptx" | "potx" | "ppsx") { format } else { "deckcraft" };
+        // 上流の独自の形式（.deckcraft）は拡張子が上流の名前なので、名前を替えたときは PowerPoint の形式を勧める
+        let native = if upstream_branding() { "deckcraft" } else { "pptx" };
+        let ext = if matches!(format, "pptx" | "potx" | "ppsx") { format } else { native };
         let suggested = format!("{name}.{ext}");
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
@@ -2128,6 +2130,12 @@ impl SlideApp {
 }
 
 /// Engine key name for an egui key.
+/// 上流の名前で動いているか。包む側が [`deckcraft_engine::set_app_name`] で名前を替えたときは、上流のサイト・
+/// コミュニティへのリンクと著作者の名前を画面に出さない
+pub fn upstream_branding() -> bool {
+    deckcraft_engine::app_name() == deckcraft_engine::UPSTREAM_APP_NAME
+}
+
 pub fn key_name(key: egui::Key) -> &'static str {
     use egui::Key::*;
     match key {

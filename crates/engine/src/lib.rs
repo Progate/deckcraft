@@ -8,6 +8,9 @@
 #![forbid(unsafe_code)]
 
 pub mod cmd;
+
+/// アプリの名前（[`deckcraft_model::app_name`]）。包む側は `deckcraft_engine::set_app_name` を起動の最初に呼ぶ
+pub use deckcraft_model::{UPSTREAM_APP_NAME, app_name, set_app_name};
 pub mod compare;
 pub mod connect;
 pub mod drawtable;

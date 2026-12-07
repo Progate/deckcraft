@@ -74,6 +74,15 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
 - **Save As PDF, a picture or an outline is a copy** (`file.save` / `file.saveAs` with such a path run `file.export`):
   the open presentation keeps its own file and its unsaved state, as in PowerPoint. Before, it moved to the `.pdf`
   (and a `.png` got DeckCraft's own bytes), so Ctrl+S and AutoSave kept writing there.
+- **The app's name comes from one place** (`deckcraft_engine::set_app_name` / `app_name`, kept in
+  `deckcraft_model::app_name` so the pptx, pdf and format crates see it too). It stays `DeckCraft` unless the host
+  sets another; on BrowserOS `packages/browser-deck` sets 「スライド」 so learners never see the upstream name. Interface
+  strings and the catalogs write `{app}` (`i18n::with_app`, `i18n::fmt`), and the built-in theme, colour scheme and
+  effects named `DeckCraft` show as the app's name. The window and Presenter View titles, About, the File tab,
+  printing and find messages, engine and file errors, `docProps/app.xml`'s Application, table style names written
+  to the PPTX and the PDF creator all use it. With another name, the upstream site, community and authors' links
+  and the `.deckcraft` format (its extension is the upstream name) are left out of the interface, and Save As
+  suggests `.pptx`. Tests scan the catalogs and the interface's strings for upstream names.
 
 ## License
 

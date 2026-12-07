@@ -88,7 +88,7 @@ impl Block {
         match self {
             Block::NoFile => "Save the presentation to turn on AutoSave",
             Block::NotTarget => "AutoSave is off for this file. Save it with Save As to turn AutoSave on",
-            Block::Format => "AutoSave works with PowerPoint and DeckCraft presentations",
+            Block::Format => "AutoSave works with PowerPoint presentations",
             Block::ReadOnly => "AutoSave is off because this presentation is read-only",
             Block::Final => "AutoSave is off because this presentation is marked as final",
             Block::Changed => "This file was changed in another window, so AutoSave stopped. Save (Ctrl+S) to overwrite it",
