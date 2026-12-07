@@ -136,9 +136,12 @@ fn hidden_on_entry(doc: &Presentation, idx: usize) -> Vec<ShapeId> {
     crate::media::slide_media(doc, idx).into_iter().filter(|(_, _, clip)| clip.hide_while_not_playing).map(|m| m.0).collect()
 }
 
-/// Start rendering slide `next`'s first frame on another thread. `None` on the web (no threads).
+/// Start rendering slide `next`'s first frame on another thread. `None` on wasm.
 fn start_prefetch(doc: &std::sync::Arc<Presentation>, next: usize, size: (u32, u32)) -> Option<Prefetch> {
-    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+    // Not on any wasm: on the web there are no threads, and on BrowserOS the next click waits
+    // for this thread in `recv` while Presenter View renders the same slide on the UI thread; a
+    // worker that never finishes there froze the show (clicks, keys and Esc all stopped).
+    if cfg!(target_arch = "wasm32") {
         return None;
     }
     let hidden = hidden_on_entry(doc, next);
@@ -546,6 +549,14 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     }
     let mut actions: Vec<ShowAction> = vec![];
     let full = ui.max_rect();
+    // A click on the embedded Presenter View window (BrowserOS draws it inside this one) or on a
+    // button of the on-screen tool bar is that widget's own: read as a click on the slide too,
+    // the presenter's Next and the tool bar's ▶ advanced two steps at once.
+    let click_pos = ctx.input(|i| i.pointer.interact_pos());
+    let tool_bar_shown = !show.reading && !show.grid && (now - show.last_move < 2.5 || show.zoom_arm);
+    let elsewhere =
+        click_pos.is_some_and(|p| ctx.layer_id_at(p).is_some_and(|l| l != ui.layer_id()) || (tool_bar_shown && tool_bar_rect(full).contains(p)));
+    let (clicked, secondary) = (clicked && !elsewhere, secondary && !elsewhere);
     let avail = if show.reading { Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - 34.0)) } else { full };
     let srect = fit(avail, &doc);
     let pointer = ctx.input(|i| i.pointer.interact_pos());
@@ -2013,6 +2024,59 @@ mod tests {
         harness.key_press(egui::Key::Escape);
         harness.run_steps(2);
         assert!(harness.state().show.is_none());
+    }
+
+    /// QA ppt-l13-presenter: with Presenter View on, clicks on the show and in the presenter
+    /// window must keep the keyboard and the mouse working (they used to freeze after a click).
+    #[test]
+    fn clicks_with_presenter_view_keep_input_working() {
+        use egui_kittest::kittest::Queryable;
+
+        let mut session = deckcraft_engine::Session::with_new();
+        for _ in 0..5 {
+            session.execute("slide.new", &json!({})).unwrap();
+        }
+        let mut app = SlideApp::new(session, crate::Services::default());
+        app.ui.presenter_view = true;
+        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1400.0, 900.0)).build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            app,
+        );
+        harness.run_steps(3);
+        harness.state_mut().start_show(0, false);
+        harness.run_steps(3);
+        let slide = |h: &egui_kittest::Harness<'_, SlideApp>| h.state().show.as_ref().map(|s| s.state.slide);
+        let click = |h: &mut egui_kittest::Harness<'_, SlideApp>, pos: Pos2| {
+            h.event(egui::Event::PointerMoved(pos));
+            h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+            h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+            h.run_steps(3);
+        };
+        // Where the presenter window isn't (embedded, it opens at the top left).
+        let audience = pos2(1350.0, 850.0);
+        click(&mut harness, audience);
+        assert_eq!(slide(&harness), Some(1), "a click on the show advances once");
+        click(&mut harness, audience);
+        assert_eq!(slide(&harness), Some(2), "the second click too");
+        harness.key_press(egui::Key::ArrowRight);
+        harness.run_steps(3);
+        assert_eq!(slide(&harness), Some(3), "keys still work after clicks");
+        let next = harness.get_by_label("Next ▶").rect().center();
+        click(&mut harness, next);
+        assert_eq!(slide(&harness), Some(4), "the presenter's Next advances once");
+        harness.key_press(egui::Key::ArrowLeft);
+        harness.run_steps(3);
+        assert_eq!(slide(&harness), Some(3));
+        // The on-screen tool bar's ▶ advances once too.
+        let bar_next = harness.get_by_label("▶").rect().center();
+        click(&mut harness, bar_next);
+        assert_eq!(slide(&harness), Some(4), "the tool bar's ▶ advances once");
+        harness.key_press(egui::Key::Escape);
+        harness.run_steps(3);
+        assert!(harness.state().show.is_none(), "Escape ends the show");
     }
 
     #[test]
