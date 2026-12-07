@@ -156,12 +156,20 @@ pub fn notes_pane(app: &mut SlideApp, ui: &mut Ui) {
             let mut draft = app.notes_buf.2.clone();
             let look = crate::notes::Look { size: 13.0, color: None };
             // Long notes scroll inside the pane instead of spilling over the slide (#221).
+            // 欄の高さいっぱいを文字の欄にする。2 行分の高さだけだと、その下をクリックしても欄に焦点が入らず、
+            // 続く Ctrl+V がスライドの文字に貼られていた（PowerPoint はノートの欄のどこをクリックしても入力できる）
+            let pane_h = ui.available_height();
             let out = egui::ScrollArea::vertical()
-                .max_height(ui.available_height())
+                .max_height(pane_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     crate::notes::editor(ui, &mut draft, &look, |e| {
-                        e.id(id).hint_text(tl!("Click to add notes")).frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(2)
+                        e.id(id)
+                            .hint_text(tl!("Click to add notes"))
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(2)
+                            .min_size(egui::vec2(0.0, pane_h))
                     })
                 })
                 .inner;

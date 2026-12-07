@@ -2290,3 +2290,4 @@ warp	Wave 4	二重波 2
 	{name}: {app} can't open this kind of file	{name}: {app} ではこの種類のファイルを開けません
 	{app} can't export “{format}”	{app} では「{format}」に書き出せません
 	{app} can't find “{text}”.	{app} では「{text}」が見つかりません。
+	More	その他

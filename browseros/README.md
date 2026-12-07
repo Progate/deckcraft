@@ -83,6 +83,16 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
   to the PPTX and the PDF creator all use it. With another name, the upstream site, community and authors' links
   and the `.deckcraft` format (its extension is the upstream name) are left out of the interface, and Save As
   suggests `.pptx`. Tests scan the catalogs and the interface's strings for upstream names.
+- **A narrow Picture Format ribbon keeps Crop and Size** (`widgets::ribbon_gallery`): as in PowerPoint, the
+  Picture Styles gallery shrinks first (the tiles that don't fit move to its More list) and folds into one Quick
+  Styles button when fewer than three fit, so the groups to its right stay in the window. The room for the gallery
+  is what the groups after it measured on the previous frame.
+- **The notes pane takes a click anywhere in it**: its text field fills the pane's height. Only the first two rows
+  took the focus before, so a click lower down left it on the slide and Ctrl+V pasted the cut text back there.
+- **Effect Options offers By Paragraph for effects without directions** (Fade, Appear…) on a shape with text, and
+  **Presenter View no longer freezes the show on BrowserOS**: a click on the embedded presenter window or the tool bar
+  isn't also a click on the slide, and no wasm build renders the next slide on a thread the UI then waits for in
+  `recv`. (Both were on the reverted upstream-sync branch, 1c9748d5 and b3be1391.)
 
 ## License
 
