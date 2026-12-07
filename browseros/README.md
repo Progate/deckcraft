@@ -55,6 +55,16 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
   stays there. Save As writes the pending change to the old file before switching. Ctrl+S works with AutoSave on or
   off. For the host: `SlideApp::flush_autosave` (write what is pending now, before the exercise is judged; an `Err`
   in Japanese during a slide show or a dialog) and `SlideApp::set_autosave_default`. App command `app.autosave {on?}`.
+- **AutoSave never overwrites a change made in another window** (`deckcraft_engine::io::FileStamp`,
+  `DocState::file_stamp`, `DocState::file_changed`): the same `.pptx` opened in two windows (two processes) is a
+  start-up file of each, and one window's AutoSave used to write its older presentation over the other's edits. The
+  file's modified time and size are remembered when it is read and after every save of this window, and AutoSave
+  compares them with the file just before it renames its bytes into place (on the background thread too). When
+  another process has written the file, AutoSave leaves it, stops for that presentation and says so in the status
+  bar ("This file was changed in another window, so AutoSave stopped. Save (Ctrl+S) to overwrite it", as Microsoft 365
+  does); `SlideApp::flush_autosave` returns that reason as its `Err`. Ctrl+S still overwrites, takes the new stamp and
+  turns AutoSave back on. `flush_autosave` also retries a presentation whose AutoSave failed and returns an `Err`, not
+  `Ok`, while its changes stay unsaved. Its other reasons are English in the code and translated through the catalog.
 - **Saves are written in order** (`deckcraft_engine::io::save_ticket`, `write_file_in_order`): a background AutoSave
   that finishes after a later Ctrl+S no longer puts the older presentation back.
 - **Save As PDF, a picture or an outline is a copy** (`file.save` / `file.saveAs` with such a path run `file.export`):

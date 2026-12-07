@@ -2281,3 +2281,9 @@ warp	Wave 4	二重波 2
 	AutoSave is off because this presentation is marked as final	このプレゼンテーションは最終版のため、自動保存はオフです
 	AutoSave isn't available in the browser	ブラウザーでは自動保存を使えません
 	AutoSave couldn't save the presentation	自動保存でプレゼンテーションを保存できませんでした
+	This file was changed in another window, so AutoSave stopped. Save (Ctrl+S) to overwrite it	このファイルは別の窓で変更されたので、自動保存を止めました。保存（Ctrl+S）で上書きできます
+	End the rehearsal, then press Done again	リハーサルを終了してから、もう一度［できた！］を押してください
+	End the slide show, then press Done again	スライド ショーを終了してから、もう一度［できた！］を押してください
+	Close the dialog, then press Done again	ダイアログを閉じてから、もう一度［できた！］を押してください
+	Wait for the file to open, then press Done again	ファイルを開き終えてから、もう一度［できた！］を押してください
+	Finish moving the shape, then press Done again	図形の操作を終えてから、もう一度［できた！］を押してください

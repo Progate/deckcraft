@@ -97,25 +97,67 @@ pub fn save_ticket(path: &str) -> u64 {
     ticket
 }
 
-/// `ticket`（[`save_ticket`]）の保存として `path` に書く。あとから受け付けた保存があれば書かずに
-/// `Ok(false)` を返す（そちらが新しい中身を書く）
+/// ファイルの印：更新時刻と大きさ。読み込んだ・書いたときの印を覚えておき、書く前に今の印と比べると、
+/// ほかのプロセス（同じファイルを開いた別の窓など）が書き換えたかが分かる
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    pub modified: Option<std::time::SystemTime>,
+    pub len: u64,
+}
+
+/// `path` の今の印。ファイルが無い・読めなければ `None`
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-pub fn write_file_in_order(path: &str, bytes: &[u8], ticket: u64) -> Result<bool, String> {
-    // 番号を確かめてから名前を付け替え終えるまで順番の表を握る。確かめたあとに別の保存が先に付け替えて、
-    // そのあとにこちらが古い中身で付け替える、という入れ違いを起こさないため
-    let mut guard = None;
-    let written = write_file_unless(path, bytes, || {
-        let order = save_order().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let newer = order.get(path).is_some_and(|t| *t != ticket);
-        guard = Some(order);
-        newer
-    });
-    drop(guard);
-    written
+pub fn file_stamp(path: &str) -> Option<FileStamp> {
+    let m = std::fs::metadata(path).ok()?;
+    Some(FileStamp { modified: m.modified().ok(), len: m.len() })
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub fn write_file_in_order(path: &str, _bytes: &[u8], _ticket: u64) -> Result<bool, String> {
+pub fn file_stamp(_path: &str) -> Option<FileStamp> {
+    None
+}
+
+/// [`write_file_in_order`] の結果
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    /// 書いた。書いたあとのファイルの印を添える
+    Done(Option<FileStamp>),
+    /// あとから受け付けた保存があるので書かなかった（そちらが新しい中身を書く）
+    Superseded,
+    /// ファイルの印が `expect` と違う（ほかのプロセスが書き換えた）ので書かなかった
+    Changed,
+}
+
+/// `ticket`（[`save_ticket`]）の保存として `path` に書く。
+///
+/// `expect` を渡すと、名前を付け替える直前に今のファイルの印と比べ、違えば書かない（自動保存が、別の窓で
+/// 保存された中身を古い中身で上書きしないため）。ファイルが無くなっていれば比べずに書く（上書きで失う中身が無い）。
+/// 学習者が自分で保存する Ctrl+S は `None` を渡して、いつでも上書きする
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub fn write_file_in_order(path: &str, bytes: &[u8], ticket: u64, expect: Option<&FileStamp>) -> Result<Written, String> {
+    // 番号を確かめてから名前を付け替え終え、付け替えたあとの印を取るまで順番の表を握る。確かめたあとに別の保存が
+    // 先に付け替えて、そのあとにこちらが古い中身で付け替える、という入れ違いを起こさないため
+    let mut guard = None;
+    let mut outcome = Written::Done(None);
+    let written = write_file_unless(path, bytes, || {
+        let order = save_order().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if order.get(path).is_some_and(|t| *t != ticket) {
+            outcome = Written::Superseded;
+        } else if let Some(expect) = expect
+            && file_stamp(path).is_some_and(|now| now != *expect)
+        {
+            outcome = Written::Changed;
+        }
+        guard = Some(order);
+        outcome != Written::Done(None)
+    });
+    let result = written.map(|done| if done { Written::Done(file_stamp(path)) } else { outcome });
+    drop(guard);
+    result
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub fn write_file_in_order(path: &str, _bytes: &[u8], _ticket: u64, _expect: Option<&FileStamp>) -> Result<Written, String> {
     Err(format!("{path}: saving to a path is not available in the browser"))
 }
 

@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use deckcraft_engine::cmd::file::{format_for_path, is_document_format, save_bytes, writable_format_for_path};
+use deckcraft_engine::io::{FileStamp, Written};
 use deckcraft_engine::{DocLock, DocState};
 use deckcraft_model::Presentation;
 use egui::{Sense, Stroke, Ui, pos2, vec2};
@@ -58,7 +59,7 @@ struct Job {
     doc: Arc<Presentation>,
     /// 書き始めたときの「保存した中身」
     base: Arc<Presentation>,
-    rx: Receiver<Result<bool, String>>,
+    rx: Receiver<Result<Written, String>>,
 }
 
 /// 自動保存がその文書に書かない理由
@@ -74,6 +75,9 @@ pub enum Block {
     ReadOnly,
     /// 最終版のまま（［編集する］を押していない）
     Final,
+    /// ほかのプロセス（同じファイルを開いた別の窓など）がファイルを書き換えた。上書きすると向こうの編集が
+    /// 消えるので、学習者が自分で保存（Ctrl+S）するまで書かない（Microsoft 365 の「別の場所で変更された」）
+    Changed,
     /// ブラウザー版：手元のファイルへ書けない
     Browser,
 }
@@ -87,6 +91,7 @@ impl Block {
             Block::Format => "AutoSave works with PowerPoint and DeckCraft presentations",
             Block::ReadOnly => "AutoSave is off because this presentation is read-only",
             Block::Final => "AutoSave is off because this presentation is marked as final",
+            Block::Changed => "This file was changed in another window, so AutoSave stopped. Save (Ctrl+S) to overwrite it",
             Block::Browser => "AutoSave isn't available in the browser",
         }
     }
@@ -103,6 +108,9 @@ pub fn block(st: &DocState) -> Option<Block> {
     if !writable_format_for_path(path).is_some_and(is_document_format) {
         return Some(Block::Format);
     }
+    if st.file_changed {
+        return Some(Block::Changed);
+    }
     match st.lock {
         Some(DocLock::ReadOnly | DocLock::Password) => Some(Block::ReadOnly),
         // 最終版にした直後は、その印をまだファイルに書いていない。書かないと、再読み込みや判定で最終版の印が
@@ -112,10 +120,11 @@ pub fn block(st: &DocState) -> Option<Block> {
     }
 }
 
-/// `path` へ `doc` を、パスの拡張子の形式で書く。あとから受け付けた保存があれば書かずに `Ok(false)`
-fn write(doc: &Presentation, path: &str, ticket: u64) -> Result<bool, String> {
+/// `path` へ `doc` を、パスの拡張子の形式で書く。あとから受け付けた保存があるとき、ファイルの印が `expect` と
+/// 違う（ほかのプロセスが書き換えた）ときは書かない（[`Written`]）
+fn write(doc: &Presentation, path: &str, ticket: u64, expect: Option<&FileStamp>) -> Result<Written, String> {
     let bytes = save_bytes(doc, format_for_path(path)).map_err(|e| e.to_string())?;
-    deckcraft_engine::io::write_file_in_order(path, &bytes, ticket)
+    deckcraft_engine::io::write_file_in_order(path, &bytes, ticket, expect)
 }
 
 impl SlideApp {
@@ -146,24 +155,19 @@ impl SlideApp {
         block(st)
     }
 
-    /// 保存してはいけない最中（R7）なら、学習者に見せる理由。
-    ///
-    /// [`Self::flush_autosave`] の `Err` として演習画面に出るので、アプリの表示の言語によらず日本語で返す
+    /// 保存してはいけない最中（R7）なら、学習者に見せる理由（表示の言語に訳したもの）。
+    /// [`Self::flush_autosave`] の `Err` として演習画面に出る
     fn autosave_busy(&self) -> Option<&'static str> {
-        if let Some(show) = &self.show {
-            return Some(if show.rehearse {
-                "リハーサルを終了してから、もう一度［できた！］を押してください"
-            } else {
-                "スライド ショーを終了してから、もう一度［できた！］を押してください"
-            });
-        }
-        if self.dialog.is_some() {
-            return Some("ダイアログを閉じてから、もう一度［できた！］を押してください");
-        }
-        if self.opening.is_some() {
-            return Some("ファイルを開き終えてから、もう一度［できた！］を押してください");
-        }
-        None
+        let reason = if let Some(show) = &self.show {
+            if show.rehearse { "End the rehearsal, then press Done again" } else { "End the slide show, then press Done again" }
+        } else if self.dialog.is_some() {
+            "Close the dialog, then press Done again"
+        } else if self.opening.is_some() {
+            "Wait for the file to open, then press Done again"
+        } else {
+            return None;
+        };
+        Some(tl!(reason))
     }
 
     /// 文書（uid）の位置
@@ -180,10 +184,10 @@ impl SlideApp {
         path: &str,
         doc: Arc<Presentation>,
         base: &Arc<Presentation>,
-        written: Result<bool, String>,
+        written: Result<Written, String>,
     ) -> Result<(), String> {
         match written {
-            Ok(true) => {
+            Ok(Written::Done(stamp)) => {
                 let Some(i) = self.autosave_index(uid) else { return Ok(()) };
                 let active = self.session.active_index();
                 self.session.set_active(i);
@@ -193,6 +197,8 @@ impl SlideApp {
                     && Arc::ptr_eq(&st.saved_doc, base)
                 {
                     st.saved_doc = doc;
+                    // 自分の書き込みで変わった印は、ほかのプロセスの変更として数えない
+                    st.file_stamp = stamp;
                     clean = !st.is_dirty();
                 }
                 if let Some(a) = active {
@@ -205,7 +211,25 @@ impl SlideApp {
                 Ok(())
             }
             // あとから受け付けた保存（Ctrl+S など）が新しい中身を書いた
-            Ok(false) => Ok(()),
+            Ok(Written::Superseded) => Ok(()),
+            Ok(Written::Changed) => {
+                if let Some(i) = self.autosave_index(uid) {
+                    let active = self.session.active_index();
+                    self.session.set_active(i);
+                    if let Some(st) = self.session.active_mut()
+                        && st.path.as_deref() == Some(path)
+                    {
+                        st.file_changed = true;
+                    }
+                    if let Some(a) = active {
+                        self.session.set_active(a);
+                    }
+                }
+                log::warn!("AutoSave stopped: {path} was changed by another process");
+                let message = tl!(Block::Changed.reason()).to_string();
+                self.set_status(message.clone());
+                Err(message)
+            }
             Err(e) => {
                 log::warn!("AutoSave failed: {e}");
                 self.autosave.failed.insert(uid);
@@ -235,26 +259,27 @@ impl SlideApp {
     /// 文書（uid）の今の中身を、この場で書く（[`Self::flush_autosave`]、名前を付けて保存の前、閉じる前）
     fn write_autosave_now(&mut self, uid: u64) -> Result<(), String> {
         let Some(st) = self.autosave_index(uid).and_then(|i| self.session.documents().get(i)) else { return Ok(()) };
-        let (Some(path), doc, base) = (st.path.clone(), st.doc.clone(), st.saved_doc.clone()) else { return Ok(()) };
+        let (Some(path), doc, base, stamp) = (st.path.clone(), st.doc.clone(), st.saved_doc.clone(), st.file_stamp) else { return Ok(()) };
         let ticket = deckcraft_engine::io::save_ticket(&path);
-        let written = write(&doc, &path, ticket);
+        let written = write(&doc, &path, ticket, stamp.as_ref());
         self.finish_autosave(uid, &path, doc, &base, written)
     }
 
     /// 文書（uid）の今の中身を、別のスレッドで書き始める。スレッドを作れなければこの場で書く
     fn start_autosave(&mut self, uid: u64, now: f64) {
         let Some(st) = self.autosave_index(uid).and_then(|i| self.session.documents().get(i)) else { return };
-        let (Some(path), doc, base) = (st.path.clone(), st.doc.clone(), st.saved_doc.clone()) else { return };
+        let (Some(path), doc, base, stamp) = (st.path.clone(), st.doc.clone(), st.saved_doc.clone(), st.file_stamp) else { return };
         self.autosave.last_started = Some(now);
         let ticket = deckcraft_engine::io::save_ticket(&path);
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
-            // 書いてよい場所の決まり（file_access）はスレッドごとなので、画面のスレッドのものを持っていく
+            // 書いてよい場所の決まり（file_access）はスレッドごとなので、画面のスレッドのものを持っていく。
+            // ファイルの印は、組み立てに時間がかかるあいだの書き換えにも気づけるよう、書く直前に比べる（write_file_in_order）
             let roots = deckcraft_engine::file_access::current();
             let (p, d) = (path.clone(), doc.clone());
             let spawned = std::thread::Builder::new().name("deckcraft-autosave".into()).spawn(move || {
-                let r = deckcraft_engine::file_access::confine(roots.as_ref(), || write(&d, &p, ticket));
+                let r = deckcraft_engine::file_access::confine(roots.as_ref(), || write(&d, &p, ticket, stamp.as_ref()));
                 let _ = tx.send(r);
             });
             if spawned.is_ok() {
@@ -262,7 +287,7 @@ impl SlideApp {
                 return;
             }
         }
-        let written = write(&doc, &path, ticket);
+        let written = write(&doc, &path, ticket, stamp.as_ref());
         let _ = self.finish_autosave(uid, &path, doc, &base, written);
     }
 
@@ -316,36 +341,48 @@ impl SlideApp {
     /// 書き終えてから戻る。待っているものが無ければ何もせず Ok。自動保存がオフのときも Ok（何も書かない）。
     ///
     /// スライド ショー・リハーサル・モーダルのダイアログ・ファイルを開いている途中・図形のドラッグ中は、書かずに
-    /// `Err`（学習者に見せる日本語の理由）を返す（R7）。IME の変換中の文字とノートの下書きは、ほかへ移ったときと
+    /// `Err`（学習者に見せる理由。表示の言語に訳す）を返す（R7）。別の窓でファイルが書き換えられて自動保存を
+    /// 止めた文書（[`Block::Changed`]）と、書けなかった文書に未保存の編集が残るときも `Err` を返す。IME の変換中の文字とノートの下書きは、ほかへ移ったときと
     /// 同じく確定してから書く（Microsoft 365 も確定した内容を保存する。［できた！］のたびに確定を頼むより、
     /// 押したままの状態で判定できるほうが演習の操作として自然なため）
     pub fn flush_autosave(&mut self) -> Result<(), String> {
-        // 書いている途中のものを書き終えてから戻る（判定が書きかけのファイルを読まないように）
-        let mut result = self.poll_autosave(true);
+        // 書いている途中のものを書き終えてから戻る（判定が書きかけのファイルを読まないように）。
+        // その結果の成否は問わない：書けなかった文書は未保存のまま残り、下で書き直すか Err にする
+        let _ = self.poll_autosave(true);
         if !self.autosave_on() {
-            return result;
+            return Ok(());
+        }
+        // 別の窓でファイルが書き換えられて自動保存を止めた文書に、未保存の編集が残っている：判定はこの窓の
+        // 編集を読めないので、理由を返す
+        if self.session.documents().iter().any(|d| d.is_dirty() && self.autosave_block(d) == Some(Block::Changed)) {
+            return Err(tl!(Block::Changed.reason()).into());
         }
         let targets: Vec<u64> = self.session.documents().iter().filter(|d| self.autosave_block(d).is_none()).map(|d| d.uid).collect();
         if targets.is_empty() {
-            return result;
+            return Ok(());
         }
         if let Some(reason) = self.autosave_busy() {
             return Err(reason.into());
         }
         self.commit_pending_text();
+        let mut error = None;
         for uid in targets {
             let Some(st) = self.autosave_index(uid).and_then(|i| self.session.documents().get(i)) else { continue };
             if !st.is_dirty() {
                 continue;
             }
             if st.interaction.is_some() {
-                return Err("図形の操作を終えてから、もう一度［できた！］を押してください".into());
+                return Err(tl!("Finish moving the shape, then press Done again").into());
             }
+            // 前に書けなかった文書（`failed`）もここで書き直す。書けなければ Err で、未保存のまま Ok を返さない
             if let Err(e) = self.write_autosave_now(uid) {
-                result = Err(format!("プレゼンテーションを保存できませんでした: {e}"));
+                error = Some(e);
             }
         }
-        result
+        match error {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// IME の変換中の文字と、ノートの欄の下書きを、プレゼンテーションに確定する
