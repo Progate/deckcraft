@@ -259,6 +259,11 @@ pub struct DocState {
     /// 名前を付けて保存した先だけが `true` になる。［開く］で開いたほかのファイルには書かない（Microsoft 365 でも
     /// 手元のファイルの自動保存は既定でオフ）
     pub autosave: bool,
+    /// 読み込んだ・最後に書いたときのファイルの印（[`io::FileStamp`]）。自動保存が書く前に今のファイルと比べる
+    pub file_stamp: Option<io::FileStamp>,
+    /// ほかのプロセス（同じファイルを開いた別の窓など）がファイルを書き換えていたので、自動保存を止めている。
+    /// 学習者が自分で保存（Ctrl+S）すると上書きして戻る
+    pub file_changed: bool,
 }
 
 /// A presentation opened protected (File › Info › Protect Presentation).
@@ -318,6 +323,8 @@ impl DocState {
             compare: None,
             lock: None,
             autosave: false,
+            file_stamp: None,
+            file_changed: false,
         }
     }
     pub fn is_dirty(&self) -> bool {

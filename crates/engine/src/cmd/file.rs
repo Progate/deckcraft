@@ -251,24 +251,31 @@ pub struct LoadedFile {
     pub native: bool,
     /// What the file had lost or damaged.
     pub damaged: Damage,
+    /// 読み込む前のファイルの印（自動保存が、ほかのプロセスの書き換えに気づくため）
+    pub stamp: Option<crate::io::FileStamp>,
 }
 
 /// Read and parse the presentation at `path`.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
+    // 読む前に取る。読んでいるあいだに書き換えられても、印が合わないので自動保存は上書きしない側に倒れる
+    let stamp = crate::io::file_stamp(path);
     let bytes = crate::io::read_file(path).map_err(EngineError::Other)?;
     let (doc, damaged) = open_checked(path, &bytes)?;
     let native = deckcraft_format::sniff(&bytes) || deckcraft_pptx::sniff(&bytes);
-    Ok(LoadedFile { path: path.to_string(), doc, native, damaged })
+    Ok(LoadedFile { path: path.to_string(), doc, native, damaged, stamp })
 }
 
 /// Add a loaded presentation as the active document: the shared end of `file.open` and
 /// `file.adopt`. A damaged file opens as an untitled repaired copy, so Save can't overwrite the
 /// original with the empty media.
 fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
-    let LoadedFile { path, doc, native, damaged } = f;
+    let LoadedFile { path, doc, native, damaged, stamp } = f;
     let keep_path = native && damaged.is_empty();
     let i = add_opened(s, &path, keep_path.then(|| path.clone()), doc);
+    if keep_path && let Some(st) = s.active_mut() {
+        st.file_stamp = stamp;
+    }
     report_damage(s, &damaged)?;
     let st = s.doc()?;
     Ok(json!({
@@ -505,9 +512,16 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     let new_path = st.path.as_deref() != Some(path.as_str());
     let bytes = save_bytes(&st.doc, format)?;
     let ticket = crate::io::save_ticket(&path);
-    crate::io::write_file_in_order(&path, &bytes, ticket).map_err(EngineError::Other)?;
+    // 学習者が自分で保存するので、ほかのプロセスが書き換えていても上書きする（Microsoft 365 の保存と同じ）
+    let written = crate::io::write_file_in_order(&path, &bytes, ticket, None).map_err(EngineError::Other)?;
     let was_read_only = s.doc()?.lock == Some(crate::DocLock::ReadOnly);
     mark_saved(s, Some(path.clone()))?;
+    // 書いたあとの印を取り直し、別の窓での変更で止めていた自動保存を再開する
+    let st = s.doc_mut()?;
+    if let crate::io::Written::Done(stamp) = written {
+        st.file_stamp = stamp;
+    }
+    st.file_changed = false;
     if was_read_only {
         // The copy saved under a new name is the one being edited now.
         s.doc_mut()?.lock = None;
