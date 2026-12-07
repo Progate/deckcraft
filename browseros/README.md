@@ -43,6 +43,23 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
 - **Mark as Final** (`_MarkAsFinal` in `docProps/custom.xml`, `file.markFinal` / `file.editAnyway`) and the
   **password to modify** (`p:modifyVerifier`, SHA-512 with salt and 100000 spins, `file.setModifyPassword` /
   `file.unlock`). Opening such a file locks editing (`DocState::lock`) until Edit Anyway, the password, or Read Only.
+- **AutoSave, as in Microsoft 365 with a OneDrive file** (`crates/ui-egui/src/autosave.rs`): on by default, with the
+  AutoSave switch at the left of the title bar (「自動保存」, the learner's choice kept in `ui.json` as `autosave`).
+  Two seconds after editing stops, the presentation is written over its own path in that path's format (a `.potx`
+  stays a template, a `.ppsx` a slide show), at most every five seconds; the PPTX is built and written on a
+  background thread, so a large deck with photos doesn't freeze the window. AutoSave writes only the files handed
+  over at start-up (`SlideApp::open_from_system`) and the targets of Save As (`DocState::autosave`), never a file
+  opened with Open, an untitled presentation, one opened Read Only or one still Marked as Final (the mark itself is
+  written first). Nothing is written during a slide show or rehearsal, a dialog, a file being opened, an IME
+  composition or a drag; text typed into a text box is in the presentation already, so it is saved while the caret
+  stays there. Save As writes the pending change to the old file before switching. Ctrl+S works with AutoSave on or
+  off. For the host: `SlideApp::flush_autosave` (write what is pending now, before the exercise is judged; an `Err`
+  in Japanese during a slide show or a dialog) and `SlideApp::set_autosave_default`. App command `app.autosave {on?}`.
+- **Saves are written in order** (`deckcraft_engine::io::save_ticket`, `write_file_in_order`): a background AutoSave
+  that finishes after a later Ctrl+S no longer puts the older presentation back.
+- **Save As PDF, a picture or an outline is a copy** (`file.save` / `file.saveAs` with such a path run `file.export`):
+  the open presentation keeps its own file and its unsaved state, as in PowerPoint. Before, it moved to the `.pdf`
+  (and a `.png` got DeckCraft's own bytes), so Ctrl+S and AutoSave kept writing there.
 
 ## License
 

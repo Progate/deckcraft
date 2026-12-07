@@ -255,6 +255,10 @@ pub struct DocState {
     pub compare: Option<compare::Compare>,
     /// Why the presentation can't be edited, if it can't ([`DocLock`]).
     pub lock: Option<DocLock>,
+    /// 自動保存がこの文書のファイルへ書いてよいか。起こしたときに受け取った文書（画面の側が立てる）と、
+    /// 名前を付けて保存した先だけが `true` になる。［開く］で開いたほかのファイルには書かない（Microsoft 365 でも
+    /// 手元のファイルの自動保存は既定でオフ）
+    pub autosave: bool,
 }
 
 /// A presentation opened protected (File › Info › Protect Presentation).
@@ -313,6 +317,7 @@ impl DocState {
             composition: None,
             compare: None,
             lock: None,
+            autosave: false,
         }
     }
     pub fn is_dirty(&self) -> bool {

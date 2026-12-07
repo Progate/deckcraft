@@ -74,6 +74,7 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
         child.spacing_mut().item_spacing.x = 2.0;
         let has_doc = app.session.active().is_some();
         let dirty = app.session.active().is_some_and(|d| d.is_dirty());
+        crate::autosave::switch(app, &mut child);
         crate::qat::show(app, &mut child);
         let read_only = app.session.active().is_some_and(|d| d.lock.is_some());
         let title = app
