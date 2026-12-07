@@ -2079,7 +2079,13 @@ fn animations(app: &mut SlideApp, ui: &mut Ui) {
         let effect_rows = cur.as_ref().map(|c| animation_effect_rows(&c.effect, c.class, Some(c.option.as_str()))).unwrap_or_default();
         let build = cur.as_ref().map(|c| text_build_id(c.text_build));
         let build_rows = marked_options(&["asOne", "byParagraph"], build);
-        let r = big_button(ui, Icon::EffectOptions, "Effect\nOptions", !effect_rows.is_empty());
+        // An effect without directions (Fade, Appear…) on a shape with text still has the
+        // Sequence options, as in PowerPoint: disabling the button with no direction left
+        // By Paragraph out of reach.
+        let has_text = cur
+            .as_ref()
+            .is_some_and(|c| app.session.active().and_then(|d| d.shape(c.shape)).and_then(|sh| sh.text.as_ref()).is_some_and(|t| !t.is_empty()));
+        let r = big_button(ui, Icon::EffectOptions, "Effect\nOptions", !effect_rows.is_empty() || has_text);
         egui::Popup::menu(&r).show(|ui| {
             for &(o, on) in &effect_rows {
                 if ui.selectable_label(on, crate::i18n::tc("effect", &option_label(o))).clicked() {
@@ -2087,7 +2093,12 @@ fn animations(app: &mut SlideApp, ui: &mut Ui) {
                     ui.close();
                 }
             }
-            ui.separator();
+            if !has_text {
+                return;
+            }
+            if !effect_rows.is_empty() {
+                ui.separator();
+            }
             for &(id, on) in &build_rows {
                 let label = if id == "byParagraph" { "By Paragraph" } else { "As One Object" };
                 if ui.selectable_label(on, crate::i18n::t(label)).clicked() {
