@@ -1,24 +1,16 @@
 # Japanese interface (Progate fork)
 
-The interface is built on upstream's craft-i18n system (`crates/ui-egui/src/i18n.rs`). Its
-`language` setting (Preferences › Interface language, `app.language`) can be `ja`; with the default
-`auto` the interface shows in Japanese when the process environment asks for it:
+The interface shows in Japanese when the process environment asks for it:
 
 | Variable | Effect |
 | --- | --- |
 | `DECKCRAFT_LANGUAGE` | Wins over the locale: `ja` (or `ja_JP.UTF-8`) for Japanese, `en` for English |
-| `LC_ALL`, then `LC_MESSAGES`, then `LANG` | On BrowserOS: the first one that is set and not empty, as POSIX picks the messages locale. `ja_JP.UTF-8`, `ja_JP`, `ja` → Japanese; `C`, `POSIX` and languages without a catalog → English. On desktop the operating system's preferred languages (`LANGUAGE`, `LC_*`, `LANG` on Linux) |
+| `LC_ALL`, then `LC_MESSAGES`, then `LANG` | The first one that is set and not empty, as POSIX picks the messages locale. `ja_JP.UTF-8`, `ja_JP`, `ja` → Japanese; `C`, `POSIX` and languages without a catalog → English |
 
 English stays the default and the lookup key: command ids, document text, file names, the
-control channel, the CLI and MCP never see translated text.
-The catalog is `crates/ui-egui/src/i18n/locales/ja/deckcraft.tsv` in craft-i18n's format
-(`context<TAB>English<TAB>日本語`); a string without an entry shows in English. craft-i18n
-(storytold/craft-i18n) has no Japanese `deckcraft.tsv`, so `build.rs` embeds this one in every
-build, with or without `CRAFT_I18N_DIR` (BrowserOS's browser-deck builds without it). Beside it is
-craft-i18n's `ja/common.tsv` (copied at the revision in `craft-i18n.rev`), the shared words craft-ui
-draws (dialogs' own buttons, the color picker…); a checkout in `CRAFT_I18N_DIR` supplies a newer
-one, and a checkout with its own Japanese `deckcraft.tsv` replaces ours. Rows in `deckcraft.tsv`
-win over `common.tsv`. Placeholder prompts on the slides (`タイトルを入力`)
+control channel, the CLI and MCP never see translated text (`crates/ui-egui/src/i18n/mod.rs`).
+The catalog is `crates/ui-egui/src/i18n/ja.tsv` in WordCraft's format (`context<TAB>English<TAB>日本語`);
+a string without an entry shows in English. Placeholder prompts on the slides (`タイトルを入力`)
 come from the same catalog through `deckcraft_render::set_prompt_text`; they are never written
 to files. Layout names, theme names and other names stored in a presentation show translated
 when the catalog has the exact name, and are saved unchanged.
@@ -33,7 +25,7 @@ names**, written with Microsoft's spacing between katakana words (`スライド 
 wording. Upstream DeckCraft's clean-room rule allows feature and menu names; nothing else is
 copied.
 
-## Terms (main ones; the full list is `deckcraft.tsv`)
+## Terms (main ones; the full list is `ja.tsv`)
 
 ### Tabs
 
@@ -173,7 +165,7 @@ as the interface (`DECKCRAFT_LANGUAGE`, then `LC_ALL`, `LC_MESSAGES`, `LANG`), s
 
 ## Contexts
 
-The same English means different things in a few places, so `deckcraft.tsv` has a context column:
+The same English means different things in a few places, so `ja.tsv` has a context column:
 
 - `effect`: effect names and Effect Options (`Cut` is カット here, 切り取り on Home; `Horizontal`
   is 横 here, 横書き as a text direction).
@@ -182,16 +174,9 @@ The same English means different things in a few places, so `deckcraft.tsv` has 
 - `quickstyle`: Shape Styles names (`Subtle Effect` is パステル there).
 - `warp`: Transform names (`Circle`, `Stop`).
 - `ribbon`: a ribbon button label that breaks over two lines differently from the same text elsewhere.
-- `button`: a dialog's own button (`Save` is 保存 there, 上書き保存 in the File menu).
 
 ## Adding or changing a term
 
-Edit `deckcraft.tsv` (one line per string, sorted by English; `\n` for a line break in a ribbon
-label). Do not edit `common.tsv`: it is a copy of craft-i18n's; override a shared word by adding
-the same English to `deckcraft.tsv`. The tests in `crates/ui-egui/src/i18n/tests.rs` check that
-the embedded catalogs parse without errors (`embedded_catalogs_parse_cleanly`) and pin the main
+Edit `ja.tsv` (one line per string; `\n` for a line break in a ribbon label). The tests in
+`crates/ui-egui/src/i18n/tests.rs` check that the catalog parses without errors and pin the main
 PowerPoint terms.
-
-Strings the interface looks up: the literal English passed to `tl!`, `i18n::t`, `tc`, `t_flat`,
-`tn`, `location` and craft-ui `words!` tables in `crates/ui-egui/src`. A new feature's strings need
-a row here; anything without one shows in English.

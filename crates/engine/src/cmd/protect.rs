@@ -7,7 +7,7 @@ use deckcraft_model::{ModifyVerifier, Presentation, Shape};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 
-use super::{CommandSpec, bad, base64_decode, base64_encode, bool_or, cmd, has_doc, ok, str_param};
+use super::*;
 use crate::{DocLock, EngineError, Result, Session};
 
 /// Why an edit was refused while the presentation is marked final.
@@ -97,12 +97,7 @@ fn comment_count(doc: &Presentation) -> usize {
 }
 
 fn notes_count(doc: &Presentation) -> usize {
-    doc.slides.iter().filter(|s| has_notes(s)).count()
-}
-
-/// A slide with speaker notes, or with a notes page of its own (which is saved even when empty).
-fn has_notes(s: &deckcraft_model::Slide) -> bool {
-    !s.notes.is_empty() || s.has_notes_slide
+    doc.slides.iter().filter(|s| !s.notes.is_empty()).count()
 }
 
 fn off_slide_count(doc: &Presentation) -> usize {
@@ -136,10 +131,8 @@ fn inspect_remove(s: &mut Session, p: &Value) -> Result<Value> {
         "notes" => s.edit(|doc, _| {
             let n = notes_count(doc);
             for sl in &mut doc.slides {
-                if has_notes(sl) {
-                    let sl = Arc::make_mut(sl);
-                    sl.notes = Default::default();
-                    sl.has_notes_slide = false;
+                if !sl.notes.is_empty() {
+                    Arc::make_mut(sl).notes = Default::default();
                 }
             }
             Ok(n)
