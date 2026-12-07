@@ -88,3 +88,33 @@ fn screenshot() {
     let img = h.render().unwrap();
     img.save("/tmp/animpane.png").unwrap();
 }
+
+/// QA ppt-l11-animation: Fade has no directions, yet on a text box its Effect Options still
+/// offer the sequence, and By Paragraph sets the text build.
+#[test]
+fn effect_options_offer_by_paragraph_for_fade_on_text() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let id = s.execute("shape.insert", &json!({"preset": "rect", "rect": [40.0, 80.0, 300.0, 200.0], "text": "One\nTwo\nThree"})).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    s.execute("edit.select", &json!({"ids": [id]})).unwrap();
+    s.execute("animation.add", &json!({"effect": "fade"})).unwrap();
+    let mut app = SlideApp::new(s, Services::default());
+    app.ui.tab = "Animations".into();
+    let mut h = Harness::builder().with_size(egui::vec2(1800.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    // A disabled button doesn't open its menu, and By Paragraph would not be found.
+    h.get_by_label("Effect Options").click();
+    h.run_steps(3);
+    h.get_by_label("By Paragraph").click();
+    h.run_steps(3);
+    let a = &h.state().session.active().unwrap().current_slide().unwrap().animations[0];
+    assert_eq!(a.text_build, deckcraft_model::anim::TextBuild::ByParagraph);
+}

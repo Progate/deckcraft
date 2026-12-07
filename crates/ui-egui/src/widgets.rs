@@ -240,9 +240,12 @@ pub fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     r.inner
 }
 
+/// リボンのグループの区切りの幅（[`separator`]）
+pub const SEPARATOR_W: f32 = 13.0;
+
 pub fn separator(ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(vec2(13.0, RIBBON_H - 6.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(SEPARATOR_W, RIBBON_H - 6.0), Sense::hover());
     ui.painter().line_segment([pos2(rect.center().x, rect.min.y + 6.0), pos2(rect.center().x, rect.max.y - 4.0)], Stroke::new(1.0, t.separator));
 }
 
@@ -439,6 +442,67 @@ pub fn gallery(
             clicked = Some(i);
         }
     }
+    clicked
+}
+
+/// リボンのギャラリーで、横に並べる見本がこれより少なくなるなら、ギャラリーを 1 つのボタンに畳む
+pub const GALLERY_MIN_SHOWN: usize = 3;
+
+/// リボンのギャラリー：`room` の幅に入るだけの見本を並べ、入りきらない見本は右端の［▾］で開く一覧に回す。
+/// `room` に見本が [`GALLERY_MIN_SHOWN`] も入らないときは、ギャラリー全体を大きなボタン（`icon`・`label`）に
+/// 畳み、押すと一覧が開く。
+///
+/// PowerPoint はリボンが狭くなると、ほかのグループより先にギャラリーを縮めて畳む。全部の見本を並べ続けると、
+/// その右のグループ（［図の形式］の［トリミング］と［サイズ］など）が窓の外に押し出されて押せなくなる。
+/// クリックした見本の番号を返す
+#[allow(clippy::too_many_arguments)]
+pub fn ribbon_gallery(
+    ui: &mut Ui,
+    n: usize,
+    tile: Vec2,
+    selected: Option<usize>,
+    room: f32,
+    icon: Icon,
+    label: &str,
+    mut paint_tile: impl FnMut(&egui::Painter, Rect, usize),
+    mut tip: impl FnMut(usize) -> String,
+) -> Option<usize> {
+    const MORE_W: f32 = 16.0;
+    let spacing = ui.spacing().item_spacing.x;
+    let fits = |k: usize| k as f32 * (tile.x + spacing) <= room;
+    if fits(n) {
+        return gallery(ui, n, tile, selected, paint_tile, tip);
+    }
+    let shown = (0..n).rev().find(|&k| fits(k) && k as f32 * (tile.x + spacing) + MORE_W <= room).unwrap_or(0);
+    let mut clicked = None;
+    let opener = if shown < GALLERY_MIN_SHOWN {
+        big_button(ui, icon, label, true)
+    } else {
+        clicked = gallery(ui, shown, tile, selected, &mut paint_tile, &mut tip);
+        let t = Tokens::get(ui.ctx());
+        let (rect, resp) = ui.allocate_exact_size(vec2(MORE_W, tile.y), Sense::click());
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(3), t.hover);
+        }
+        let c = rect.center();
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 3.0)],
+            t.text_dim,
+            Stroke::NONE,
+        ));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, crate::i18n::t("More")));
+        resp.on_hover_text(crate::i18n::t("More"))
+    };
+    egui::Popup::menu(&opener).show(|ui| {
+        ui.set_max_width(6.0 * (tile.x + spacing));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(spacing, spacing);
+            if let Some(i) = gallery(ui, n, tile, selected, &mut paint_tile, &mut tip) {
+                clicked = Some(i);
+                ui.close();
+            }
+        });
+    });
     clicked
 }
 

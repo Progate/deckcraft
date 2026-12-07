@@ -2232,6 +2232,8 @@ mod datetime_tests;
 
 #[cfg(test)]
 mod inbox_tests;
+#[cfg(test)]
+mod ppt_qa_tests;
 
 #[cfg(test)]
 mod tests {
