@@ -816,6 +816,28 @@ mod tests {
         dir
     }
 
+    /// 自動保存の書き込み：書いた印は置き換えたファイルそのものの印。印が合わなければ書かず、一時ファイルも残さない
+    #[test]
+    fn write_in_order_stamps_the_written_file_and_leaves_a_changed_file_alone() {
+        use crate::io::{Written, file_stamp, save_ticket, write_file_in_order};
+        let dir = scratch("in-order");
+        let dest = dir.join("deck.pptx");
+        let dest = dest.to_str().unwrap();
+        std::fs::write(dest, b"old").unwrap();
+        let before = file_stamp(dest);
+        let Written::Done(stamp) = write_file_in_order(dest, b"mine", save_ticket(dest), before.as_ref()).unwrap() else { panic!("written") };
+        assert_eq!(stamp, file_stamp(dest));
+        assert_eq!(stamp.map(|s| s.len), Some(4));
+        // 別の窓が書き換えた
+        std::fs::write(dest, b"theirs!").unwrap();
+        let r = write_file_in_order(dest, b"stale", save_ticket(dest), stamp.as_ref()).unwrap();
+        assert_eq!(r, Written::Changed);
+        assert_eq!(std::fs::read(dest).unwrap(), b"theirs!");
+        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1, "no temporary file may be left behind: {names:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn write_file_does_not_touch_a_predictable_saving_sibling() {
         let dir = scratch("sibling");

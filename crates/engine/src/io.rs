@@ -43,9 +43,10 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// [`write_file`] の本体。一時ファイルを書き終えてから名前を付け替える直前に `superseded` を聞き、
-/// `true` なら付け替えずに一時ファイルを消して `Ok(false)` を返す（書いたら `Ok(true)`）
+/// `true` なら付け替えずに一時ファイルを消して `Ok(None)` を返す。書いたら、付け替えたファイルを開いたままの
+/// 手元を `Ok(Some(_))` で返す（[`write_file_in_order`] が、そこから付け替えたファイルそのものの印を取る）
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-fn write_file_unless(path: &str, bytes: &[u8], superseded: impl FnOnce() -> bool) -> Result<bool, String> {
+fn write_file_unless(path: &str, bytes: &[u8], superseded: impl FnOnce() -> bool) -> Result<Option<std::fs::File>, String> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -64,17 +65,20 @@ fn write_file_unless(path: &str, bytes: &[u8], superseded: impl FnOnce() -> bool
         }
     };
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
     if written.is_ok() && superseded() {
+        drop(file);
         let _ = std::fs::remove_file(&tmp);
-        return Ok(false);
+        return Ok(None);
     }
+    // 手元は付け替えるあいだも開いたままにする。付け替えてもファイルそのもの（inode）は同じなので、手元の印は
+    // 置き換えたファイルの印になる。std の Windows 版は FILE_SHARE_DELETE で開くので、開いたままでも付け替えられる
     let result = written.and_then(|()| std::fs::rename(&tmp, path));
     if let Err(e) = result {
+        drop(file);
         let _ = std::fs::remove_file(&tmp);
         return Err(err(e));
     }
-    Ok(true)
+    Ok(Some(file))
 }
 
 /// 文書のファイルへの保存の順番。パスごとに、最後に受け付けた保存の番号を持つ
@@ -136,7 +140,13 @@ pub enum Written {
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn write_file_in_order(path: &str, bytes: &[u8], ticket: u64, expect: Option<&FileStamp>) -> Result<Written, String> {
     // 番号を確かめてから名前を付け替え終え、付け替えたあとの印を取るまで順番の表を握る。確かめたあとに別の保存が
-    // 先に付け替えて、そのあとにこちらが古い中身で付け替える、という入れ違いを起こさないため
+    // 先に付け替えて、そのあとにこちらが古い中身で付け替える、という入れ違いを起こさないため。
+    //
+    // 表が守るのはこのプロセスの中の保存の順番だけで、ほかのプロセス（同じファイルを開いた別の窓）とのあいだは
+    // 印を比べて見分ける。比べるのは一時ファイルを書き終えたあと、付け替える直前なので（`write_file_unless` の
+    // `superseded`）、見逃しうるのは「比べてから付け替えるまで」の一瞬に別の窓が付け替えたときだけで、pptx を
+    // 組み立てて書く時間は含まない。この一瞬を塞ぐにはプロセスをまたぐファイルのロックが要るが、BrowserOS（WASI）
+    // にはそれが無いので塞がない
     let mut guard = None;
     let mut outcome = Written::Done(None);
     let written = write_file_unless(path, bytes, || {
@@ -151,7 +161,14 @@ pub fn write_file_in_order(path: &str, bytes: &[u8], ticket: u64, expect: Option
         guard = Some(order);
         outcome != Written::Done(None)
     });
-    let result = written.map(|done| if done { Written::Done(file_stamp(path)) } else { outcome });
+    // 印は、付け替えたファイルを開いたままの手元から取る。付け替えたあとに名前で取り直すと、そのあいだに別の窓が
+    // 付け替えたファイルの印を自分の書き込みとして覚え、次に比べたときにその変更を見逃すため
+    let result = written.map(|file| match file {
+        Some(file) => {
+            Written::Done(file.metadata().ok().map(|m| FileStamp { modified: m.modified().ok(), len: m.len() }).or_else(|| file_stamp(path)))
+        }
+        None => outcome,
+    });
     drop(guard);
     result
 }

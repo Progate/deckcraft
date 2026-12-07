@@ -65,6 +65,10 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
   does); `SlideApp::flush_autosave` returns that reason as its `Err`. Ctrl+S still overwrites, takes the new stamp and
   turns AutoSave back on. `flush_autosave` also retries a presentation whose AutoSave failed and returns an `Err`, not
   `Ok`, while its changes stay unsaved. Its other reasons are English in the code and translated through the catalog.
+  The stamp taken after a save is the replaced file's own (`fstat` of the temporary file, still open across the
+  rename), not a second look-up by name, which could pick up another window's file renamed in between and so miss
+  its change next time. What is left is the instant between the comparison and the rename: closing it needs a
+  cross-process file lock, which BrowserOS (WASI) doesn't have.
 - **Saves are written in order** (`deckcraft_engine::io::save_ticket`, `write_file_in_order`): a background AutoSave
   that finishes after a later Ctrl+S no longer puts the older presentation back.
 - **Save As PDF, a picture or an outline is a copy** (`file.save` / `file.saveAs` with such a path run `file.export`):
