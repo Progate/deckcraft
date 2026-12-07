@@ -118,3 +118,46 @@ fn effect_options_offer_by_paragraph_for_fade_on_text() {
     let a = &h.state().session.active().unwrap().current_slide().unwrap().animations[0];
     assert_eq!(a.text_build, deckcraft_model::anim::TextBuild::ByParagraph);
 }
+
+/// packages#2211 のレビュー：方向のある効果の写真を先に選び、Shift で文字のあるテキスト ボックスを足しても、
+/// ［効果のオプション］に方向と［段落別］の両方が出て、［段落別］はテキスト ボックスのアニメーションに当たる
+#[test]
+fn by_paragraph_is_offered_when_a_picture_is_selected_first() {
+    const PNG: &str =
+        "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc0000003010100c9fe92ef0000000049454e44ae426082";
+    let png: Vec<u8> = (0..PNG.len()).step_by(2).map(|i| u8::from_str_radix(&PNG[i..i + 2], 16).unwrap()).collect();
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+    let pic = s.execute("insert.picture", &json!({"name": "photo.png", "data": deckcraft_engine::cmd::base64_encode(&png)})).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    s.execute("edit.select", &json!({"ids": [pic]})).unwrap();
+    s.execute("animation.add", &json!({"effect": "fly"})).unwrap();
+    let text = s.execute("shape.insert", &json!({"preset": "rect", "rect": [400.0, 80.0, 300.0, 200.0], "text": "One\nTwo\nThree"})).unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    s.execute("edit.select", &json!({"ids": [text]})).unwrap();
+    s.execute("animation.add", &json!({"effect": "fly"})).unwrap();
+    // 写真を先に選び、Shift でテキスト ボックスを足す
+    s.execute("edit.select", &json!({"ids": [pic]})).unwrap();
+    s.execute("edit.select", &json!({"ids": [text], "add": true})).unwrap();
+    let mut app = SlideApp::new(s, Services::default());
+    app.ui.tab = "Animations".into();
+    let mut h = Harness::builder().with_size(egui::vec2(1800.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    h.get_by_label("Effect Options").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("From Left").is_some(), "the picture's directions are still offered");
+    h.get_by_label("By Paragraph").click();
+    h.run_steps(3);
+    let slide = h.state().session.active().unwrap().current_slide().unwrap().clone();
+    let build = |id: u64| slide.animations.iter().find(|a| a.shape.0 as u64 == id).unwrap().text_build;
+    assert_eq!(build(text), deckcraft_model::anim::TextBuild::ByParagraph);
+    assert_eq!(build(pic), deckcraft_model::anim::TextBuild::AsOne, "a picture has no paragraphs");
+}

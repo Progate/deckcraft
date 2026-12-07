@@ -318,6 +318,23 @@ fn options(s: &mut Session, p: &Value) -> Result<Value> {
         "byLetter" => TextBuild::ByLetter,
         _ => TextBuild::AsOne,
     });
+    // ［段落別］などの文字の出し方は、文字のある図形のアニメーションにだけ当てる。写真とテキスト ボックスを一緒に
+    // 選んで［段落別］を選んでも、写真のアニメーションは一つのオブジェクトとして（PowerPoint と同じ）
+    let with_text: Vec<deckcraft_model::ShapeId> = match build_mode {
+        Some(_) => {
+            let st = s.doc()?;
+            st.current_slide()
+                .map(|sl| {
+                    sl.animations
+                        .iter()
+                        .map(|a| a.shape)
+                        .filter(|id| st.shape(*id).and_then(|sh| sh.text.as_ref()).is_some_and(|t| !t.is_empty()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+        None => vec![],
+    };
     each_target(s, p, |a| {
         if let Some(o) = &option {
             // Each target takes the option in its own effect's terms; one it has no such
@@ -330,7 +347,9 @@ fn options(s: &mut Session, p: &Value) -> Result<Value> {
                 a.option = o;
             }
         }
-        if let Some(b) = build_mode {
+        if let Some(b) = build_mode
+            && (b == TextBuild::AsOne || with_text.contains(&a.shape))
+        {
             a.text_build = b;
         }
     })

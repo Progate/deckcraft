@@ -93,6 +93,10 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
   **Presenter View no longer freezes the show on BrowserOS**: a click on the embedded presenter window or the tool bar
   isn't also a click on the slide, and no wasm build renders the next slide on a thread the UI then waits for in
   `recv`. (Both were on the reverted upstream-sync branch, 1c9748d5 and b3be1391.)
+- **By Paragraph with several objects selected**: Effect Options offers the Sequence options when any selected
+  animated object has text, not only the first one (a picture selected first hid them), and `animation.options`
+  `{textBuild}` sets By Paragraph only on animations of shapes with text; the others stay As One Object. The
+  directions still come from the first selected animation, each target taking them in its own effect's terms.
 
 ## License
 
