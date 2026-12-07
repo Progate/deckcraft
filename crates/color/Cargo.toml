@@ -9,4 +9,4 @@ description = "DeckCraft colour: RGB/HSL, theme colour slots, DrawingML-style co
 workspace = true
 
 [dependencies]
-craft-drawingml = { workspace = true }
+serde = { workspace = true }

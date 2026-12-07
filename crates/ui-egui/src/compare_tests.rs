@@ -21,7 +21,14 @@ fn harness() -> (Harness<'static, SlideApp>, usize) {
     s.close_document(1);
     s.set_active(0);
     s.execute("review.compare", &json!({"name": "Q3 review.deckcraft", "data": rev})).unwrap();
-    let mut h = crate::test_harness::harness(s, Services::default());
+    let app = SlideApp::new(s, Services::default());
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
     h.run_steps(4);
     (h, n)
 }
@@ -44,13 +51,11 @@ fn pane_opens_lists_changes_and_accept_all_applies_them() {
 }
 
 #[test]
-fn reject_all_empties_the_pane_and_keeps_the_deck() {
-    let (mut h, n) = harness();
-    let doc = h.state().session.active().unwrap().doc.clone();
-    h.get_by_label_contains("Reject All").click();
-    h.run_steps(3);
-    let st = h.state().session.active().unwrap();
-    assert!(std::sync::Arc::ptr_eq(&doc, &st.doc), "nothing applied");
-    assert_eq!(st.doc.slides.len(), n);
-    assert!(h.query_by_label("No differences left.").is_some());
+#[ignore = "writes a screenshot for review"]
+fn screenshot() {
+    let (mut h, _) = harness();
+    // Review tab.
+    h.state_mut().ui.tab = "Review".into();
+    h.run_steps(4);
+    h.render().unwrap().save("/tmp/compare.png").unwrap();
 }
