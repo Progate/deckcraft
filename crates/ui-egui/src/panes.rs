@@ -1511,7 +1511,7 @@ fn designer(app: &mut SlideApp, ui: &mut Ui) {
     ui.label(egui::RichText::new(tl!("Themes (whole presentation)")).color(t.text_dim));
     ui.add_space(4.0);
     for th in &themes {
-        if thumb(ui, &format!("theme:{}", th.name), &th.name) {
+        if thumb(ui, &format!("theme:{}", th.name), crate::i18n::t(&th.name)) {
             run(app, "design.theme", json!({"name": th.name}));
         }
     }
