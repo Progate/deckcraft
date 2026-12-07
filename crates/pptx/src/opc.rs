@@ -235,10 +235,8 @@ pub fn sidecar_part(name: &str) -> bool {
     let file = segs.last().copied().unwrap_or("");
     let stem = file.strip_prefix("chart").unwrap_or("");
     let num = stem.strip_suffix(".xml.rels").or_else(|| stem.strip_suffix(".xml")).unwrap_or("");
-    if stem != file && !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
-        return false;
-    }
-    true
+    let is_numbered_chart = stem != file && !num.is_empty() && num.chars().all(|c| c.is_ascii_digit());
+    !is_numbered_chart
 }
 
 pub fn dir_of(part: &str) -> String {
