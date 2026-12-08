@@ -220,7 +220,10 @@ fn insert_shape(s: &mut Session, p: &Value) -> Result<Value> {
         x.flip_v = fl.contains('v');
     }
     if !line_like {
-        shape.text = Some(TextBody { paragraphs: vec![], ..Default::default() });
+        // PowerPoint gives a new shape one empty centred paragraph (`<a:pPr algn="ctr"/>`), so
+        // text typed into it later is centred. With no paragraph, typing made a paragraph
+        // without the alignment and the label sat at the left edge of the box.
+        shape.text = Some(TextBody { paragraphs: vec![Default::default()], ..Default::default() });
         if let Some(t) = str_param(p, "text") {
             shape.text = Some(TextBody::from_text(t));
         }
@@ -1775,10 +1778,15 @@ fn action_button(s: &mut Session, p: &Value) -> Result<Value> {
         _ => ("actionButtonBlank", None),
     };
     let rect = rect_param(p, "rect").unwrap_or_else(|| default_rect(s, 48.0, 48.0));
+    // A centred empty paragraph, as shape.insert gives a new shape: text typed or set on the
+    // button is centred, as in PowerPoint.
+    let mut para = deckcraft_model::text::Paragraph::default();
+    para.props.align = Some(deckcraft_model::text::Align::Center);
     let shape = Shape {
         xfrm: Some(rect),
         geom: Geom::preset(preset),
         style: Some(ShapeStyle::accent(SchemeSlot::Accent1)),
+        text: Some(TextBody { paragraphs: vec![para], ..Default::default() }),
         click: action.map(|a| Hyperlink {
             action: a,
             tooltip: String::new(),

@@ -2225,6 +2225,50 @@ fn numbering_takes_color_and_size() {
     assert_eq!(para(&s).bullet_size, Some(4.0));
 }
 
+/// Numbering hangs the text as far as PowerPoint does for the text's size: 27 pt at 18 pt, and
+/// 40.5 pt for 28 pt text, so "1." doesn't touch the text after it.
+#[test]
+fn numbering_hang_grows_with_the_text_size() {
+    let mut s = Session::with_new();
+    s.execute("insert.textBox", &json!({"rect": [10, 10, 300, 100], "text": "One\nTwo"})).unwrap();
+    let para = |s: &Session| {
+        let st = s.doc().unwrap();
+        let id = st.selection.shapes[0];
+        st.shape(id).unwrap().text.as_ref().unwrap().paragraphs[0].props.clone()
+    };
+    s.execute("format.size", &json!({"size": 18})).unwrap();
+    s.execute("format.numbering", &json!({"on": true})).unwrap();
+    assert_eq!((para(&s).margin_left, para(&s).indent), (Some(27.0), Some(-27.0)));
+    s.execute("format.numbering", &json!({"on": false})).unwrap();
+    s.execute("format.size", &json!({"size": 28})).unwrap();
+    s.execute("format.numbering", &json!({"on": true})).unwrap();
+    let pp = para(&s);
+    assert!((pp.margin_left.unwrap() - 40.5).abs() < 1e-9 && (pp.indent.unwrap() + 40.5).abs() < 1e-9, "{pp:?}");
+}
+
+/// Text typed into a new shape or action button is centred, as in PowerPoint, and lines set past
+/// the old paragraphs keep the last one's alignment.
+#[test]
+fn text_in_a_new_shape_is_centred() {
+    use deckcraft_model::text::Align;
+    let mut s = Session::with_new();
+    let align = |s: &Session, id: &Value, i: usize| {
+        let st = s.doc().unwrap();
+        let id = ShapeId(id.as_u64().unwrap() as u32);
+        st.shape(id).unwrap().text.as_ref().unwrap().paragraphs[i].props.align
+    };
+    let rect = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 200, 80]})).unwrap()["id"].clone();
+    s.execute("text.edit", &json!({})).unwrap();
+    s.execute("text.insert", &json!({"text": "受付"})).unwrap();
+    s.execute("text.exit", &json!({})).unwrap();
+    assert_eq!(align(&s, &rect, 0), Some(Align::Center));
+    s.execute("text.set", &json!({"id": rect, "text": "一次\n回答"})).unwrap();
+    assert_eq!((align(&s, &rect, 0), align(&s, &rect, 1)), (Some(Align::Center), Some(Align::Center)));
+    let button = s.execute("insert.actionButton", &json!({"kind": "custom", "rect": [400, 100, 200, 80]})).unwrap()["id"].clone();
+    s.execute("text.set", &json!({"id": button, "text": "付録へ"})).unwrap();
+    assert_eq!(align(&s, &button, 0), Some(Align::Center));
+}
+
 #[test]
 fn paste_special_keeps_source_look_picture_or_text() {
     use deckcraft_model::style::{ColorBase, Fill};

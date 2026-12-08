@@ -32,6 +32,31 @@ impl Cell {
     pub fn is_covered(&self) -> bool {
         self.h_merge || self.v_merge
     }
+    /// An empty cell with `self`'s look: fill, borders, margins, anchor, direction, and the first
+    /// paragraph's alignment and character format. PowerPoint gives an inserted row or column the
+    /// format of the one next to it, so a centred, right-aligned column stays so in the new row.
+    pub fn blank_like(&self) -> Self {
+        let mut para = crate::text::Paragraph::default();
+        if let Some(src) = self.text.paragraphs.first() {
+            para.level = src.level;
+            para.props = src.props.clone();
+            para.def_props = src.def_props.clone();
+            para.end_props = src.runs.first().map(|r| r.props.clone()).unwrap_or_else(|| src.end_props.clone());
+        }
+        Cell {
+            text: TextBody { body: self.text.body.clone(), paragraphs: vec![para], ..Default::default() },
+            fill: self.fill.clone(),
+            borders: self.borders.clone(),
+            diag_down: self.diag_down.clone(),
+            diag_up: self.diag_up.clone(),
+            margins: self.margins,
+            anchor: self.anchor,
+            vertical: self.vertical,
+            grid_span: 1,
+            row_span: 1,
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,7 +136,10 @@ impl Table {
         let at = at.min(self.rows.len());
         let merges = self.merges();
         let h = self.rows.get(at.saturating_sub(1)).map(|r| r.height).unwrap_or(30.0);
-        self.rows.insert(at, Row { height: h, cells: (0..self.cols.len()).map(|_| Cell::new("")).collect() });
+        // The row above gives the new row its format (the row below, for a new first row).
+        let src = self.rows.get(at.saturating_sub(1)).or(self.rows.get(at));
+        let cells = (0..self.cols.len()).map(|c| src.and_then(|r| r.cells.get(c)).map(Cell::blank_like).unwrap_or_else(|| Cell::new(""))).collect();
+        self.rows.insert(at, Row { height: h, cells });
         self.set_merges(merges.into_iter().map(|m| m.insert_row(at)));
     }
     /// Insert an empty column before `at`. A merge the new column falls inside grows to cover it.
@@ -122,7 +150,10 @@ impl Table {
         self.cols.insert(at, w);
         for r in &mut self.rows {
             let i = at.min(r.cells.len());
-            r.cells.insert(i, Cell::new(""));
+            // The column to the left gives the new cell its format (the one to the right, for a
+            // new first column).
+            let cell = r.cells.get(i.saturating_sub(1)).or(r.cells.get(i)).map(Cell::blank_like).unwrap_or_else(|| Cell::new(""));
+            r.cells.insert(i, cell);
         }
         self.set_merges(merges.into_iter().map(|m| m.insert_col(at)));
     }
@@ -485,6 +516,26 @@ pub fn table_styles() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An inserted row takes the row above's alignment and anchor, and an inserted column the
+    /// column to the left's, as PowerPoint does; the new cells are empty.
+    #[test]
+    fn inserted_rows_and_columns_keep_the_neighbours_format() {
+        use crate::text::{Align, Anchor};
+        let mut t = Table::new(2, 2, 200.0, 30.0);
+        let c = &mut t.rows[1].cells[1];
+        c.text = TextBody::from_text("120");
+        c.text.paragraphs[0].props.align = Some(Align::Right);
+        c.anchor = Some(Anchor::Middle);
+        t.insert_row(2);
+        let new = &t.rows[2].cells[1];
+        assert_eq!((new.text.paragraphs[0].props.align, new.anchor), (Some(Align::Right), Some(Anchor::Middle)));
+        assert_eq!(new.text.text(), "");
+        t.insert_col(2);
+        let new = &t.rows[1].cells[2];
+        assert_eq!((new.text.paragraphs[0].props.align, new.anchor), (Some(Align::Right), Some(Anchor::Middle)));
+        assert_eq!(t.rows[0].cells[2].text.paragraphs[0].props.align, None);
+    }
 
     /// Every cell is owned by exactly one anchor (itself or a span over it), and no span leaves the grid.
     fn assert_topology(t: &Table) {

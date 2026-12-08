@@ -838,6 +838,14 @@ fn bullets(s: &mut Session, p: &Value) -> Result<Value> {
     })
 }
 
+/// The hanging indent Numbering gives text of `size` points: PowerPoint writes 27 pt
+/// (`marL="342900"`) for 18 pt text and 40.5 pt (`marL="514350"`) for the 28 pt body text of its
+/// placeholders. A fixed 27 pt leaves "1." at 28 pt about 5 pt from the text, so the hang grows
+/// with the size along the line through those two points.
+fn numbering_hang(size: f64) -> f64 {
+    27.0 + (size - 18.0).max(0.0) * 1.35
+}
+
 fn numbering(s: &mut Session, p: &Value) -> Result<Value> {
     let cur = matches!(current_para(s).bullet, Some(Bullet::AutoNum { .. }));
     let on = on_param(p, Some(cur));
@@ -845,6 +853,7 @@ fn numbering(s: &mut Session, p: &Value) -> Result<Value> {
     let start = p.get("start").and_then(Value::as_u64).map(|v| v.clamp(1, 32767) as u32).unwrap_or(1);
     let col = color_param(p, "color");
     let size = f64_param(p, "size").map(|v| (v / 100.0).clamp(0.25, 4.0));
+    let hang = numbering_hang(current_run(s).size.unwrap_or(18.0) * size.unwrap_or(1.0));
     format_para(s, &move |para| {
         if on {
             para.props.bullet = Some(Bullet::AutoNum { scheme: scheme.clone(), start_at: start });
@@ -854,8 +863,8 @@ fn numbering(s: &mut Session, p: &Value) -> Result<Value> {
             if size.is_some() {
                 para.props.bullet_size = size;
             }
-            para.props.margin_left = Some(27.0 + 36.0 * para.level as f64);
-            para.props.indent = Some(-27.0);
+            para.props.margin_left = Some(hang + 36.0 * para.level as f64);
+            para.props.indent = Some(-hang);
         } else {
             para.props.bullet = Some(Bullet::None);
             para.props.indent = Some(0.0);
