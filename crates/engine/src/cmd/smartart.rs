@@ -682,6 +682,11 @@ fn layout_raw(d: &Diagram, area: Xfrm) -> Vec<Item> {
     let arrow = |out: &mut Vec<Item>, x: Xfrm, rot: f64, i: usize| {
         let mut sh = deco("rightArrow", x, rot);
         paint(d, &mut sh, i, true);
+        // The arrows between steps take PowerPoint's sibTrans2D1 colour, the accent at a 60 %
+        // tint (`<a:tint val="60000"/>`) with no outline. The pale fill of the light boxes (20 %
+        // of the accent) left them nearly invisible on a white slide.
+        sh.fill = Some(Fill::solid(ColorRef::scheme(accent(d, i)).with(ColorTransform::Tint(60_000))));
+        sh.line = Some(Line { fill: Some(Fill::None), ..Default::default() });
         out.push((sh, vec![]));
     };
     match d.kind.as_str() {
@@ -2135,6 +2140,20 @@ mod tests {
         let size = |k: usize| items[k].0.text.as_ref().and_then(|b| b.paragraphs[0].runs[0].props.size).unwrap_or(0.0);
         assert!(size(0) < 20.0 && size(0) >= 20.0 * MIN_SCALE - 0.5, "the tip's long word shrinks: {}", size(0));
         assert!((size(1) - 20.0).abs() < 1e-9, "short words keep their size");
+    }
+
+    /// The arrows between process steps are the accent at a 60 % tint with no outline, as
+    /// PowerPoint draws them, not the pale fill of the light boxes.
+    #[test]
+    fn process_arrows_take_a_sixty_percent_tint() {
+        let d = Diagram { kind: "process".into(), nodes: nodes_from_lines(["A", "B", "C"]), ..Default::default() };
+        let items = layout_items(&d, Xfrm::new(0.0, 0.0, 600.0, 200.0));
+        let arrows: Vec<&Shape> = items.iter().map(|(sh, _)| sh).filter(|sh| sh.name == "SmartArt arrow").collect();
+        assert_eq!(arrows.len(), 2);
+        for a in arrows {
+            let Some(Fill::Solid { color: c }) = &a.fill else { panic!("{:?}", a.fill) };
+            assert!(c.mods.contains(&ColorTransform::Tint(60_000)), "{c:?}");
+        }
     }
 
     #[test]
