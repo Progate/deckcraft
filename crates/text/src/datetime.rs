@@ -27,10 +27,16 @@ impl DateTime {
     }
 
     /// The local date and time now (the user's time zone); `None` where there is no clock (wasm).
+    /// `SOURCE_DATE_EPOCH` (seconds since 1970, UTC), when set, stands in for the clock, as in
+    /// reproducible builds: pictures of slides drawn for course material show the same date
+    /// whenever they are drawn again, instead of the day they were drawn.
     pub fn now_local() -> Option<DateTime> {
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
             use chrono::{Datelike, Timelike};
+            if let Some(d) = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|v| v.trim().parse::<i64>().ok()).and_then(DateTime::from_epoch) {
+                return Some(d);
+            }
             let n = chrono::Local::now();
             Some(DateTime::new(n.year(), n.month(), n.day(), n.hour(), n.minute(), n.second()))
         }
@@ -38,6 +44,24 @@ impl DateTime {
         {
             None
         }
+    }
+
+    /// The UTC date and time `secs` seconds after 1970-01-01 (`SOURCE_DATE_EPOCH`).
+    pub fn from_epoch(secs: i64) -> Option<DateTime> {
+        let days = secs.div_euclid(86_400);
+        let rem = secs.rem_euclid(86_400);
+        // Howard Hinnant's civil_from_days.
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
+        let d = DateTime::new(year, month, day, (rem / 3600) as u32, (rem % 3600 / 60) as u32, (rem % 60) as u32);
+        d.is_valid().then_some(d)
     }
 
     /// A real calendar date and time of day.
@@ -139,6 +163,14 @@ mod tests {
     use super::*;
 
     const FRI: DateTime = DateTime { year: 2026, month: 10, day: 9, hour: 20, minute: 5, second: 7 };
+
+    /// SOURCE_DATE_EPOCH seconds turn into the UTC calendar date and time.
+    #[test]
+    fn epoch_seconds_become_a_utc_date() {
+        assert_eq!(DateTime::from_epoch(0), Some(DateTime::new(1970, 1, 1, 0, 0, 0)));
+        assert_eq!(DateTime::from_epoch(1_791_195_907), Some(DateTime::new(2026, 10, 5, 10, 25, 7)));
+        assert_eq!(DateTime::from_epoch(951_782_400), Some(DateTime::new(2000, 2, 29, 0, 0, 0)));
+    }
 
     #[test]
     fn english_formats_of_every_type() {
