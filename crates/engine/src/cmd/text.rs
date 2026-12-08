@@ -1242,11 +1242,19 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             // Leading tabs set the outline level. From the outline view a line without tabs is
             // first-level: otherwise a line promoted to level 1 (or one inserted above others)
             // would take the level its paragraph number had before.
-            if !apply_leading_tabs(para)
+            let tabbed = apply_leading_tabs(para);
+            if !tabbed
                 && !outline
                 && let Some((lv, pp)) = levels.get(i)
             {
                 para.level = *lv;
+                para.props = pp.clone();
+            } else if !tabbed
+                && !outline
+                && let Some((_, pp)) = levels.last()
+            {
+                // Lines past the old paragraphs take the last one's format, as a paragraph made
+                // with Enter does: a centred label set to two lines stays centred.
                 para.props = pp.clone();
             }
             promote_rtl_if_needed(para, &inherited);
