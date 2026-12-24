@@ -4,9 +4,28 @@
 use deckcraft_engine::Session;
 use egui::{Modifiers, PointerButton};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
 use crate::{Services, SlideApp};
+
+#[test]
+fn the_view_tabs_check_box_adds_the_centre_guides() {
+    let mut app = SlideApp::new(Session::with_new(), Services::default());
+    app.ui.tab = "View".into();
+    let mut h = Harness::builder().with_size(egui::vec2(1800.0, 900.0)).build_ui_state(
+        |ui, app: &mut SlideApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        app,
+    );
+    h.run_steps(3);
+    h.get_by_label("Guides").click();
+    h.run_steps(2);
+    assert!(h.state().ui.guides);
+    assert_eq!(h.state().session.active().unwrap().doc.guides.len(), 2);
+}
 
 #[test]
 fn turn_guides_on_drag_one_and_drop_it_off_the_slide() {

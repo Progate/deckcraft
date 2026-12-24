@@ -97,6 +97,15 @@ This branch builds DeckCraft for [BrowserOS](https://github.com/Progate/packages
   animated object has text, not only the first one (a picture selected first hid them), and `animation.options`
   `{textBuild}` sets By Paragraph only on animations of shapes with text; the others stay As One Object. The
   directions still come from the first selected animation, each target taking them in its own effect's terms.
+- **Slides from Outline reads Word documents** (`deckcraft_pptx::docx_outline`, `slide.fromOutline {text | path | data+name}`):
+  the dialog has a button that picks a `.docx`, `.txt` or `.md`. In a Word document the paragraphs with an outline
+  level (Heading 1, Heading 2… or a style based on them) become titles and bullets and body text is left out; without
+  headings every paragraph is a title. File › Open takes a `.docx` the same way, as a new unsaved presentation.
+- **Unchecked check boxes and radio buttons have an outline** (`widgets::checkbox`, `widgets::radio`): they were white on
+  the white ribbon and dialogs. **View › Guides in the ribbon adds the two centre guides** to a presentation without any,
+  as the `view.guides` command and the canvas menu do; it only set the flag, so nothing appeared.
+- **Picture Format has a Picture Effects menu** (shadow, reflection, glow, soft edges, bevel), the same menu as Shape
+  Effects.
 
 ## License
 

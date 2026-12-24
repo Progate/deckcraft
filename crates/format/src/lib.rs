@@ -556,7 +556,7 @@ pub fn sane_numbers(p: &mut Presentation) {
 /// Outline text: one slide per unindented line; tab-indented lines become body bullets at their
 /// level (Insert ▸ Slides from Outline, View ▸ Outline copy).
 pub fn outline_to_slides(p: &mut Presentation, text: &str) -> usize {
-    let mut slides: OutlineSlides = Vec::new();
+    let mut lines = Vec::new();
     for raw in text.lines() {
         if raw.trim().is_empty() {
             continue;
@@ -570,10 +570,23 @@ pub fn outline_to_slides(p: &mut Presentation, text: &str) -> usize {
             _ => t,
         }
         .to_string();
-        if level == 0 {
-            slides.push((line, Vec::new()));
-        } else if let Some((_, body)) = slides.last_mut() {
-            body.push(((level - 1).min(8) as u8, line));
+        lines.push((level.min(9) as u8, line));
+    }
+    outline_levels_to_slides(p, lines)
+}
+
+/// Outline lines as (level, text), such as a Word document's headings: level 0 starts a slide,
+/// deeper ones become its body bullets. Lines before the first level 0 are dropped.
+pub fn outline_levels_to_slides(p: &mut Presentation, lines: Vec<(u8, String)>) -> usize {
+    let mut slides: OutlineSlides = Vec::new();
+    for (level, line) in lines {
+        match level.checked_sub(1) {
+            None => slides.push((line, Vec::new())),
+            Some(level) => {
+                if let Some((_, body)) = slides.last_mut() {
+                    body.push((level.min(8), line));
+                }
+            }
         }
     }
     add_outline_slides(p, slides)

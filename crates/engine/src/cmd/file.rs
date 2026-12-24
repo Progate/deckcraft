@@ -203,7 +203,19 @@ pub fn open_checked(name: &str, bytes: &[u8]) -> Result<(Presentation, Damage)> 
     open_other(name, bytes).map(|(p, slides)| (p, Damage { media: vec![], slides }))
 }
 
+fn is_docx(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".docx")
+}
+
 fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
+    if is_docx(name) && !deckcraft_pptx::is_encrypted(bytes) {
+        let lines = deckcraft_pptx::docx_outline(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
+        let mut p = defaults::blank_presentation(defaults::WIDE, Default::default(), false);
+        if deckcraft_format::outline_levels_to_slides(&mut p, lines) == 0 {
+            p = defaults::new_presentation(None);
+        }
+        return Ok((p, vec![]));
+    }
     if deckcraft_pptx::sniff(bytes) {
         let (mut p, lost_slides) = deckcraft_pptx::import_checked(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
         deckcraft_format::repair(&mut p);
@@ -265,7 +277,8 @@ pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
     let stamp = crate::io::file_stamp(path);
     let bytes = crate::io::read_file(path).map_err(EngineError::Other)?;
     let (doc, damaged) = open_checked(path, &bytes)?;
-    let native = deckcraft_format::sniff(&bytes) || deckcraft_pptx::sniff(&bytes);
+    // A Word document is an outline import: Save must not write a presentation over it
+    let native = deckcraft_format::sniff(&bytes) || (deckcraft_pptx::sniff(&bytes) && !is_docx(path));
     Ok(LoadedFile { path: path.to_string(), doc, native, damaged, stamp })
 }
 

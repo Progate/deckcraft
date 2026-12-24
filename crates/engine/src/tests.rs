@@ -1650,6 +1650,43 @@ fn slides_from_a_markdown_outline_file() {
 }
 
 #[test]
+fn slides_from_a_word_document() {
+    // Heading 1 is a slide and Heading 2 a bullet; the body text stays behind
+    let ns = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    let para = |s: &str, t: &str| format!("<w:p><w:pPr><w:pStyle w:val=\"{s}\"/></w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>");
+    let body = [para("1", "Plan"), para("a", "Body"), para("2", "- Tiles"), para("1", "Costs")].concat();
+    let parts = [
+        ("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>".to_string()),
+        ("word/document.xml", format!("<w:document {ns}><w:body>{body}</w:body></w:document>")),
+        (
+            "word/styles.xml",
+            format!(
+                "<w:styles {ns}><w:style w:styleId=\"1\"><w:name w:val=\"heading 1\"/></w:style><w:style w:styleId=\"2\"><w:name w:val=\"heading 2\"/></w:style></w:styles>"
+            ),
+        ),
+    ];
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(vec![]));
+    for (name, text) in parts {
+        z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut z, text.as_bytes()).unwrap();
+    }
+    let bytes = z.finish().unwrap().into_inner();
+    let want = vec![("Plan".to_string(), vec![(0, "- Tiles".to_string())]), ("Costs".into(), vec![])];
+    let mut s = session();
+    s.execute("slide.fromOutline", &json!({"name": "plan.docx", "data": crate::cmd::base64_encode(&bytes)})).unwrap();
+    assert_eq!(outline_of(&s.doc().unwrap().doc)[1..], want[..]);
+    // File ▸ Open does the same with a new presentation
+    assert_eq!(outline_of(&crate::cmd::file::open_presentation("plan.docx", &bytes).unwrap()), want);
+    let path = std::env::temp_dir().join(format!("deckcraft-outline-{}.docx", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let loaded = crate::cmd::file::read_presentation_file(&path.to_string_lossy());
+    std::fs::remove_file(&path).unwrap();
+    assert!(!loaded.unwrap().native, "Save must not write a presentation over the Word document");
+    let broken = s.execute("slide.fromOutline", &json!({"name": "plan.docx", "data": crate::cmd::base64_encode(b"PK")}));
+    assert!(broken.is_err(), "a damaged document is an error, not a slide of its bytes");
+}
+
+#[test]
 fn plain_outlines_are_unchanged() {
     // .txt keeps the indentation format, and so does a .md without headings
     let indented = "Intro\n\tPoint one\n\t\tSub point\nSecond\n\tMore\n";

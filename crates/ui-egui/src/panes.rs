@@ -24,7 +24,7 @@ fn reuse_slides(app: &mut SlideApp, ui: &mut Ui) {
     };
     let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     ui.label(egui::RichText::new(name).strong());
-    ui.checkbox(&mut app.reuse_keep, tl!("Keep source formatting"));
+    crate::widgets::checkbox(ui, &mut app.reuse_keep, tl!("Keep source formatting"));
     if ui.button(tl!("Insert All")).clicked() {
         let _ = app.run("slide.reuse", json!({"path": path, "keepFormatting": app.reuse_keep}));
     }
@@ -445,7 +445,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             fields(ui, "Height", "fh", x.h, "h", "shape.resize", 72.0);
             fields(ui, "Width", "fw", x.w, "w", "shape.resize", 72.0);
             fields(ui, "Rotation", "fr", x.rot, "deg", "shape.rotate", 1.0);
-            if ui.checkbox(&mut lock, tl!("Lock aspect ratio")).changed() {
+            if crate::widgets::checkbox(ui, &mut lock, tl!("Lock aspect ratio")).changed() {
                 ui.data_mut(|d| d.insert_temp(lock_id, lock));
             }
             ui.add_space(6.0);
@@ -489,7 +489,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             });
             let wrap = sh.text.as_ref().and_then(|t| t.body.wrap).unwrap_or(true);
             let mut w = wrap;
-            if ui.checkbox(&mut w, tl!("Wrap text in shape")).changed() {
+            if crate::widgets::checkbox(ui, &mut w, tl!("Wrap text in shape")).changed() {
                 run(app, "format.wrap", json!({"on": w}));
             }
             ui.label(tl!("Margins (pt)"));
@@ -559,7 +559,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
                 ("Pattern fill", "pattern"),
                 ("Automatic", "auto"),
             ] {
-                if ui.radio(kind == k, crate::i18n::t(l)).clicked() {
+                if crate::widgets::radio(ui, kind == k, crate::i18n::t(l)).clicked() {
                     match k {
                         "none" => run(app, "shape.fill", json!({"none": true})),
                         "solid" => run(app, "shape.fill", json!({"color": "accent1"})),
@@ -604,7 +604,7 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
                     run(app, "shape.fill", json!({"gradient": crate::fillui::gradient_json(&ng)}));
                 }
                 let mut rot = g.rotate_with_shape;
-                if ui.checkbox(&mut rot, tl!("Rotate with shape")).changed() {
+                if crate::widgets::checkbox(ui, &mut rot, tl!("Rotate with shape")).changed() {
                     let ng = deckcraft_model::style::Gradient { rotate_with_shape: rot, ..g.clone() };
                     run(app, "shape.fill", json!({"gradient": crate::fillui::gradient_json(&ng)}));
                 }
@@ -612,13 +612,13 @@ fn format_shape(app: &mut SlideApp, ui: &mut Ui) {
             ui.add_space(8.0);
             ui.label(egui::RichText::new(tl!("Line")).font(theme::bold(13.0)));
             let none = matches!(sh.line.as_ref().and_then(|l| l.fill.as_ref()), Some(Fill::None));
-            if ui.radio(none, tl!("No line")).clicked() {
+            if crate::widgets::radio(ui, none, tl!("No line")).clicked() {
                 run(app, "shape.line", json!({"none": true}));
             }
-            if ui.radio(!none && sh.line.is_some(), tl!("Solid line")).clicked() {
+            if crate::widgets::radio(ui, !none && sh.line.is_some(), tl!("Solid line")).clicked() {
                 run(app, "shape.line", json!({"color": "tx1", "width": 1}));
             }
-            if ui.radio(sh.line.is_none(), tl!("Automatic")).clicked() {
+            if crate::widgets::radio(ui, sh.line.is_none(), tl!("Automatic")).clicked() {
                 run(app, "shape.line", json!({"reset": true}));
             }
             color_button(app, ui, "Color", Some("No Outline"), |c| match c {
@@ -771,7 +771,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
         }
     });
     let mut tile = matches!(pf.mode, PictureMode::Tile { .. });
-    if ui.checkbox(&mut tile, tl!("Tile picture as texture")).changed() {
+    if crate::widgets::checkbox(ui, &mut tile, tl!("Tile picture as texture")).changed() {
         run(app, "shape.fill", json!({"pictureProps": {"tile": tile}}));
     }
     match &pf.mode {
@@ -822,7 +822,7 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, id: u32, pf: &deckcraft
         }
     }
     let mut rot = !pf.upright;
-    if ui.checkbox(&mut rot, tl!("Rotate with shape")).changed() {
+    if crate::widgets::checkbox(ui, &mut rot, tl!("Rotate with shape")).changed() {
         run(app, "shape.fill", json!({"pictureProps": {"rotateWithShape": rot}}));
     }
 }
@@ -926,7 +926,7 @@ fn background(app: &mut SlideApp, ui: &mut Ui) {
         ("Pattern fill", "pattern"),
         ("Follow the layout", "auto"),
     ] {
-        if ui.radio(kind == k, crate::i18n::t(l)).clicked() && kind != k {
+        if crate::widgets::radio(ui, kind == k, crate::i18n::t(l)).clicked() && kind != k {
             match k {
                 "solid" => run(app, "design.background", json!({"color": "bg1"})),
                 "gradient" => {
@@ -1008,7 +1008,7 @@ fn background(app: &mut SlideApp, ui: &mut Ui) {
     ui.add_space(4.0);
     let hide = app.session.active().and_then(|d| d.current_slide().map(|s| !s.show_master_shapes)).unwrap_or(false);
     let mut h = hide;
-    if ui.checkbox(&mut h, tl!("Hide background graphics")).changed() {
+    if crate::widgets::checkbox(ui, &mut h, tl!("Hide background graphics")).changed() {
         run(app, "design.hideBackgroundGraphics", json!({"hide": h}));
     }
     ui.add_space(8.0);
@@ -1036,7 +1036,7 @@ fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &deckcraft_mo
         run(app, "design.background", json!({"transparency": (f64::from(tr) / 100.0).clamp(0.0, 1.0)}));
     }
     let mut tile = matches!(pf.mode, PictureMode::Tile { .. });
-    if ui.checkbox(&mut tile, tl!("Tile picture as texture")).changed() {
+    if crate::widgets::checkbox(ui, &mut tile, tl!("Tile picture as texture")).changed() {
         run(app, "design.background", json!({"pictureProps": {"tile": tile}}));
     }
     let PictureMode::Tile { tx, ty, sx, sy, flip, align } = &pf.mode else { return };
