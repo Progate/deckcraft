@@ -2865,45 +2865,53 @@ fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
     let after_gallery = ui.cursor().min.x;
     group(ui, |ui| {
         let sc = scheme(app);
-        let (m, a) = color_split(ui, Icon::QuickStyles, "Picture Border", Color32::BLACK, true);
-        if m.clicked() {
-            run(app, "shape.line", json!({"color": "#000000", "width": 1.0}));
-        }
-        widgets::color_popup(&a).show(|ui| {
-            if let Some(c) = widgets::color_grid(ui, &sc, Some("No Outline")) {
-                match c {
-                    Some(c) => run(app, "shape.line", json!({"color": cref_param(&c)})),
-                    None => run(app, "shape.line", json!({"none": true})),
-                }
+        // Stacked as in PowerPoint: big buttons here would push Crop off a 1100 wide window
+        rows(ui, |ui| {
+            let (m, a) = small_button_ex(ui, Icon::ShapeOutline, "Picture Border", true, false, true);
+            if m.clicked() {
+                run(app, "shape.line", json!({"color": "#000000", "width": 1.0}));
             }
-            ui.separator();
-            ui.menu_button(tl!("Weight"), |ui| {
-                for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
-                    if ui.button(crate::i18n::t(&(format!("{w} pt")))).clicked() {
-                        run(app, "shape.line", json!({"width": w}));
+            if let Some(a) = a {
+                widgets::color_popup(&a).show(|ui| {
+                    if let Some(c) = widgets::color_grid(ui, &sc, Some("No Outline")) {
+                        match c {
+                            Some(c) => run(app, "shape.line", json!({"color": cref_param(&c)})),
+                            None => run(app, "shape.line", json!({"none": true})),
+                        }
                     }
-                }
-            });
-            ui.menu_button(tl!("Dashes"), |ui| {
-                for (l, d) in [
-                    ("Solid", "solid"),
-                    ("Round Dot", "sysDot"),
-                    ("Square Dot", "sysDash"),
-                    ("Dash", "dash"),
-                    ("Dash Dot", "dashDot"),
-                    ("Long Dash", "lgDash"),
-                ] {
-                    if ui.button(crate::i18n::t(l)).clicked() {
-                        run(app, "shape.line", json!({"dash": d}));
-                    }
-                }
-            });
+                    ui.separator();
+                    ui.menu_button(tl!("Weight"), |ui| {
+                        for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
+                            if ui.button(crate::i18n::t(&(format!("{w} pt")))).clicked() {
+                                run(app, "shape.line", json!({"width": w}));
+                            }
+                        }
+                    });
+                    ui.menu_button(tl!("Dashes"), |ui| {
+                        for (l, d) in [
+                            ("Solid", "solid"),
+                            ("Round Dot", "sysDot"),
+                            ("Square Dot", "sysDash"),
+                            ("Dash", "dash"),
+                            ("Dash Dot", "dashDot"),
+                            ("Long Dash", "lgDash"),
+                        ] {
+                            if ui.button(crate::i18n::t(l)).clicked() {
+                                run(app, "shape.line", json!({"dash": d}));
+                            }
+                        }
+                    });
+                });
+            }
+            let (label, arrow) = small_button_ex(ui, Icon::ShapeEffects, "Picture Effects", enabled(app, "shape.effects"), false, true);
+            if let Some(arrow) = arrow {
+                // The label has no action of its own, so it opens the menu like the arrow
+                egui::Popup::menu(&label.union(arrow)).show(|ui| effects_menu(app, ui));
+            }
+            if ui.small_button(tl!("Reset Style")).on_hover_text(tl!("Remove the picture style")).clicked() {
+                run(app, "picture.style", json!({"style": "none"}));
+            }
         });
-        let r = big_button(ui, Icon::ShapeEffects, "Picture\nEffects", enabled(app, "shape.effects"));
-        egui::Popup::menu(&r).show(|ui| effects_menu(app, ui));
-        if ui.small_button(tl!("Reset Style")).on_hover_text(tl!("Remove the picture style")).clicked() {
-            run(app, "picture.style", json!({"style": "none"}));
-        }
         big(app, ui, Icon::AltText, "Alt\nText", "app.dialog", json!({"id": "altText"}));
     });
     arrange_group(app, ui);
