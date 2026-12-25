@@ -1842,13 +1842,19 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             // the file is a button above OK
             let file = ui.button(tl!("Insert from File…")).on_hover_text(tl!("Word document, text or Markdown")).clicked();
             let (ok, cancel) = buttons(ui, "Insert");
-            if ok {
-                run(app, "slide.fromOutline", json!({"text": v}));
-            }
             if file {
+                // Enter on the focused button is also OK's key: the file wins, and the typed
+                // outline stays unless slides came from the file
+                let slides = |app: &SlideApp| app.session.active().map(|d| d.doc.slides.len());
+                let before = slides(app);
                 let _ = app.run("app.outlineFileDialog", json!({}));
+                slides(app) != before || cancel
+            } else {
+                if ok {
+                    run(app, "slide.fromOutline", json!({"text": v}));
+                }
+                ok || cancel
             }
-            ok || cancel || file
         }
         "renameSection" | "renameShape" | "renameLayout" => {
             let cur = d.params.get("name").and_then(Value::as_str).unwrap_or("").to_string();

@@ -1574,6 +1574,8 @@ impl SlideApp {
         match result {
             Err(e) if cmd == "file.openBytes" => self.notify(e),
             Err(e) => self.set_status(e),
+            // The dialog stayed open while the host read the picked file
+            Ok(()) if cmd == "slide.fromOutline" && self.dialog.as_ref().is_some_and(|d| d.id == "outline") => self.dialog = None,
             Ok(()) => {}
         }
         self.drain_requests();
@@ -1584,7 +1586,14 @@ impl SlideApp {
     fn execute_on_target(&mut self, target: &FileTarget, name: &str, cmd: &str, params: &Value) -> Result<(), String> {
         let FileTarget::Document { doc, place } = target else {
             self.session.execute("file.new", &json!({})).map_err(|e| e.to_string())?;
-            return self.session.execute(cmd, params).map(|_| ()).map_err(|e| e.to_string());
+            let made = self.session.active_index();
+            return self.session.execute(cmd, params).map(|_| ()).map_err(|e| {
+                // A file that can't be read must not leave the presentation made for it
+                if let Some(i) = made {
+                    self.session.close_document(i);
+                }
+                e.to_string()
+            });
         };
         let Some(idx) = self.session.documents().iter().position(|d| d.uid == *doc) else {
             return Err(format!("{name} was not applied: the presentation it was chosen for is closed"));

@@ -10,7 +10,7 @@ use crate::PptxError;
 use crate::opc::Package;
 use crate::xml::{El, MAX_DEPTH, Node};
 
-/// Most paragraphs an outline may have, so a hostile document can't make endless slides.
+/// Most lines an outline may have, so a hostile document can't make endless slides.
 const MAX_LINES: usize = 20_000;
 /// `w:basedOn` steps followed before a style chain is taken for a loop.
 const MAX_CHAIN: usize = 32;
@@ -71,8 +71,9 @@ fn paragraph_text(e: &El, out: &mut String, depth: usize) {
             }),
             "tab" | "br" | "cr" => out.push(' '),
             "noBreakHyphen" => out.push('-'),
-            // A text box anchored in the paragraph, and the reading of a ruby base, are other text
-            "pPr" | "rPr" | "del" | "moveFrom" | "instrText" | "delText" | "drawing" | "pict" | "AlternateContent" | "rt" => {}
+            // A text box anchored in the paragraph, and the reading of a ruby base, are other text.
+            // Of `mc:AlternateContent` only the Fallback is read: a new emoji is plain text there
+            "pPr" | "rPr" | "del" | "moveFrom" | "instrText" | "delText" | "drawing" | "pict" | "Choice" | "rt" => {}
             _ => paragraph_text(c, out, depth + 1),
         }
     }
@@ -83,9 +84,6 @@ fn paragraphs<'a>(e: &'a El, out: &mut Vec<&'a El>, depth: usize) {
         return;
     }
     for c in e.elements() {
-        if out.len() >= MAX_LINES {
-            return;
-        }
         match c.local() {
             "p" => out.push(c),
             // Block containers; tables hold no outline
@@ -96,7 +94,8 @@ fn paragraphs<'a>(e: &'a El, out: &mut Vec<&'a El>, depth: usize) {
 }
 
 /// The document's outline as (level, text), level 0 for Heading 1. Body text is left out. A
-/// document without headings gives every paragraph at level 0, as PowerPoint does.
+/// document without headings gives every paragraph at level 0, as PowerPoint does. The shallowest
+/// heading counts as level 0, and so does the first line, so that no heading is without a slide.
 pub fn docx_outline(bytes: &[u8]) -> Result<Vec<(u8, String)>, PptxError> {
     let pkg = Package::open(bytes)?;
     let part = pkg.rels("").first_of("officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".into());
@@ -119,11 +118,17 @@ pub fn docx_outline(bytes: &[u8]) -> Result<Vec<(u8, String)>, PptxError> {
         })
         .collect();
     let headed = lines.iter().any(|(l, _)| l.is_some());
-    Ok(lines
+    let top = lines.iter().filter_map(|(l, _)| *l).min().unwrap_or(0);
+    let mut out: Vec<(u8, String)> = lines
         .into_iter()
         .filter_map(|(l, t)| match (headed, l) {
             (true, None) => None,
-            (_, l) => Some((l.unwrap_or(0), t)),
+            (_, l) => Some((l.unwrap_or(top) - top, t)),
         })
-        .collect())
+        .take(MAX_LINES)
+        .collect();
+    if let Some(first) = out.first_mut() {
+        first.0 = 0;
+    }
+    Ok(out)
 }

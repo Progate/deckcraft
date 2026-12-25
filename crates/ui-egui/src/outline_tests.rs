@@ -43,6 +43,47 @@ fn outline_dialog_makes_slides_from_the_picked_file() {
     assert_eq!(titles, ["First", "Second"]);
 }
 
+/// The outline dialog with `text` typed in it, over a picker that gives `picked`.
+fn typed_dialog(text: &str, picked: Option<&'static str>) -> Harness<'static, SlideApp> {
+    let services = Services {
+        pick_open: Some(Box::new(move |_: &str| picked.map(str::to_string))),
+        read: Some(Box::new(|_: &str| Ok(b"From file\n".to_vec()))),
+        ..Default::default()
+    };
+    let mut app = SlideApp::new(Session::with_new(), services);
+    app.run("app.dialog", json!({"id": "outline"})).unwrap();
+    app.dialog.as_mut().unwrap().fields.insert("text".into(), text.into());
+    harness(app)
+}
+
+#[test]
+fn cancelling_the_picker_keeps_the_typed_outline() {
+    let mut h = typed_dialog("Typed", None);
+    h.get_by_label("Insert from File…").click();
+    h.run_steps(3);
+    let d = h.state().dialog.as_ref().expect("the dialog stays open");
+    assert_eq!(d.fields.get("text").map(String::as_str), Some("Typed"));
+    assert_eq!(h.state().session.active().unwrap().doc.slides.len(), 1);
+}
+
+#[test]
+fn enter_on_the_file_button_inserts_only_the_file() {
+    let mut h = typed_dialog("Typed", Some("plan.txt"));
+    h.get_by_label("Insert from File…").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    let titles: Vec<String> = h.state().session.active().unwrap().doc.slides.iter().skip(1).map(|s| s.title()).collect();
+    assert_eq!(titles, ["From file"]);
+}
+
+#[test]
+fn a_broken_word_document_dropped_on_nothing_leaves_no_presentation() {
+    let mut app = SlideApp::new(Session::new(), Services::default());
+    app.open_or_insert_bytes("broken.docx", b"PK broken");
+    assert!(app.session.documents().is_empty());
+}
+
 #[test]
 fn picture_effects_menu_sets_a_bevel_on_the_picture() {
     let mut session = Session::with_new();

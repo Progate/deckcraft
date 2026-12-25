@@ -85,3 +85,35 @@ fn a_style_loop_ends_and_other_packages_are_refused() {
     let deck = deckcraft_pptx::export(&deckcraft_engine::Session::with_new().doc().unwrap().doc).unwrap();
     assert!(docx_outline(&deck).is_err(), "a presentation is not a Word document");
 }
+
+const HEADINGS: &str = "<w:style w:styleId=\"1\"><w:name w:val=\"heading 1\"/></w:style>\
+    <w:style w:styleId=\"2\"><w:name w:val=\"heading 2\"/></w:style>\
+    <w:style w:styleId=\"3\"><w:name w:val=\"heading 3\"/></w:style>";
+
+#[test]
+fn a_document_without_heading_1_starts_slides_at_its_shallowest_heading() {
+    let body = [para("2", "Plan"), para("3", "Tiles"), para("2", "Costs")].concat();
+    assert_eq!(outline(HEADINGS, &body), lines(&[(0, "Plan"), (1, "Tiles"), (0, "Costs")]));
+}
+
+#[test]
+fn a_deeper_heading_before_the_first_heading_1_is_kept_as_a_title() {
+    let body = [para("2", "Preface"), para("2", "Thanks"), para("1", "Plan"), para("2", "Tiles")].concat();
+    assert_eq!(outline(HEADINGS, &body), lines(&[(0, "Preface"), (1, "Thanks"), (0, "Plan"), (1, "Tiles")]));
+}
+
+#[test]
+fn headings_after_very_many_body_paragraphs_are_read() {
+    let body = [para("1", "Start"), para("a", "text").repeat(20_001), para("1", "End")].concat();
+    assert_eq!(outline(HEADINGS, &body), lines(&[(0, "Start"), (0, "End")]));
+}
+
+#[test]
+fn an_emoji_is_read_from_the_fallback_and_a_text_box_is_not() {
+    let body = "<w:p xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:pPr><w:pStyle w:val=\"1\"/></w:pPr>\
+        <w:r><w:t>Party </w:t></w:r>\
+        <w:r><mc:AlternateContent><mc:Choice Requires=\"w16se\"><w:sym/></mc:Choice><mc:Fallback><w:t>🎉</w:t></mc:Fallback></mc:AlternateContent></w:r>\
+        <w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><w:t>Box</w:t></w:drawing></mc:Choice>\
+        <mc:Fallback><w:pict><w:t>Box</w:t></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>";
+    assert_eq!(outline(HEADINGS, body), lines(&[(0, "Party 🎉")]));
+}
