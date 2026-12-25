@@ -283,19 +283,25 @@ pub fn sane_slide_size(s: deckcraft_model::Size) -> deckcraft_model::Size {
 /// Slides read from an outline: each title with its body paragraphs (level 0–8, text).
 type OutlineSlides = Vec<(String, Vec<(u8, String)>)>;
 
-/// The placeholders an outline fills: the title and the first text body.
+fn place_of(shapes: &[Shape], ok: fn(PhType) -> bool) -> Option<usize> {
+    shapes.iter().position(|s| s.ph_type().is_some_and(ok))
+}
+
+/// The placeholders an outline fills: the title, and the first content or else text placeholder.
 fn outline_places(shapes: &[Shape]) -> Option<(usize, usize)> {
-    let place = |ok: fn(PhType) -> bool| shapes.iter().position(|s| s.ph_type().is_some_and(ok));
-    Some((place(PhType::is_title)?, place(|k| matches!(k, PhType::Body | PhType::Obj))?))
+    let body = place_of(shapes, |k| k == PhType::Obj).or_else(|| place_of(shapes, |k| k == PhType::Body));
+    Some((place_of(shapes, PhType::is_title)?, body?))
 }
 
 /// The layout for slides made from an outline: the first master's Title and Content, or else the
-/// first layout of any master with a title and a text body. None when no layout can hold both.
+/// first layout of any master with a title and a content placeholder, then with a title and a text
+/// one (the small unbulleted box of Section Header). None when no layout can hold both.
 pub fn outline_layout(p: &Presentation) -> Option<LayoutId> {
-    let fits = |id: &LayoutId| p.layout(*id).is_some_and(|(_, l)| outline_places(&l.shapes).is_some());
+    let layouts = || p.masters.iter().flat_map(|m| &m.layouts).filter(|l| outline_places(&l.shapes).is_some());
     defaults::layout_of_kind(p, LayoutType::TitleAndContent)
-        .filter(fits)
-        .or_else(|| p.masters.iter().flat_map(|m| m.layouts.iter().map(|l| l.id)).find(fits))
+        .filter(|id| layouts().any(|l| l.id == *id))
+        .or_else(|| layouts().find(|l| place_of(&l.shapes, |k| k == PhType::Obj).is_some()).map(|l| l.id))
+        .or_else(|| layouts().next().map(|l| l.id))
 }
 
 /// Append a slide per outline entry on [`outline_layout`]; the number made.

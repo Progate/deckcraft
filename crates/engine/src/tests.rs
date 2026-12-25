@@ -1702,7 +1702,10 @@ fn outline_slides_use_another_layout_when_title_and_content_is_gone() {
     let mut s = session();
     keep(&mut s, |k| k != LayoutType::TitleAndContent);
     s.execute("slide.fromOutline", &outline).unwrap();
-    assert_eq!(outline_of(&s.doc().unwrap().doc)[1..], md_expected()[..]);
+    let doc = &s.doc().unwrap().doc;
+    assert_eq!(outline_of(doc)[1..], md_expected()[..]);
+    // Two Content rather than Section Header, whose text box is small and has no bullets
+    assert_eq!(doc.layout(doc.slides[1].layout).unwrap().1.kind, LayoutType::TwoContent);
     // Nowhere to put the bullets: an error that says why, not a success without slides
     let mut s = session();
     keep(&mut s, |k| matches!(k, LayoutType::Title | LayoutType::TitleOnly | LayoutType::Blank));
