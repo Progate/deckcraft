@@ -569,39 +569,52 @@ impl Exporter<'_> {
         Ok((f, face))
     }
 
-    /// Wrapped plain text (notes).
+    /// Wrapped plain text (notes), laid out by the text engine: each script gets a font that has it
+    /// (Japanese notes would print as empty boxes in the default family alone) and lines break
+    /// where the script allows. Lines that don't fit `area` are left out.
     fn paragraphs(&mut self, s: &mut Surface, text: &str, area: Rect, size: f64) -> Result<()> {
-        let (font, face) = self.ui_font()?;
-        let k = size / face.upem.max(1.0);
-        let width = |w: &str| w.chars().map(|c| face.advance(face.glyph_for(c)) * k).sum::<f64>();
-        let lh = size * 1.3;
-        let mut y = area.y0 + size;
-        s.set_fill(Some(grey(0x20, 1.0)));
-        'outer: for para in text.split('\n') {
-            let mut line = String::new();
-            for word in para.split(' ') {
-                let cand = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-                if width(&cand) > area.width() && !line.is_empty() {
-                    if y > area.y1 {
-                        break 'outer;
-                    }
-                    s.draw_text(Point::from_xy(area.x0 as f32, y as f32), font.clone(), size as f32, &line, false, TextDirection::Auto);
-                    y += lh;
-                    line = word.to_string();
-                } else {
-                    line = cand;
-                }
+        use deckcraft_model::text::{BodyProps, RunProps, Spacing, TextBody};
+        let pres = self.pres;
+        let mut body = TextBody::from_text(text);
+        body.body = BodyProps {
+            inset_l: Some(0.0),
+            inset_t: Some(0.0),
+            inset_r: Some(0.0),
+            inset_b: Some(0.0),
+            anchor: Some(deckcraft_model::text::Anchor::Top),
+            wrap: Some(true),
+            autofit: Some(deckcraft_model::text::AutoFit::None),
+            ..Default::default()
+        };
+        let family = Some(deckcraft_fonts::DEFAULT_FAMILY.to_string());
+        for p in &mut body.paragraphs {
+            p.props.line_spacing = Some(Spacing::Pct(1.0));
+            p.props.space_before = Some(Spacing::Pts(0.0));
+            let props = RunProps {
+                font: family.clone(),
+                font_ea: family.clone(),
+                size: Some(size),
+                fill: Some(deckcraft_model::Fill::solid(deckcraft_model::ColorRef::rgb(deckcraft_model::Rgba::rgb(0x20, 0x20, 0x20)))),
+                ..Default::default()
+            };
+            for r in &mut p.runs {
+                r.props = props.clone();
             }
-            if y > area.y1 {
-                break;
-            }
-            if !line.is_empty() {
-                s.draw_text(Point::from_xy(area.x0 as f32, y as f32), font.clone(), size as f32, &line, false, TextDirection::Auto);
-            }
-            y += lh;
+            p.end_props = props;
         }
-        s.set_fill(None);
-        Ok(())
+        let shape = deckcraft_model::Shape { text: Some(body.clone()), ..Default::default() };
+        let plain = deckcraft_model::Master::default();
+        let ctx = deckcraft_model::resolve::Ctx::for_master(pres, pres.notes_master.as_deref().unwrap_or(&plain));
+        let rect = Rect::new(0.0, 0.0, area.width(), area.height());
+        let mut layout = deckcraft_text::layout(
+            &ctx,
+            &shape,
+            &body,
+            &deckcraft_text::Opts { rect, fields: &deckcraft_text::NoFields, prompt_color: None, no_shrink: true },
+        );
+        layout.runs.retain(|r| r.glyphs.first().is_none_or(|g| g.2 <= area.height()));
+        let placed = PlacedText { layout, transform: Affine::translate((area.x0, area.y0)), body };
+        self.text_layer(s, &placed, Affine::IDENTITY, true)
     }
 
     /// Ruled lines for handwritten notes (3-per-page handouts).

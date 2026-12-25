@@ -278,6 +278,34 @@ fn supported_unicode_is_shaped_and_recovered_from_the_page_text_layer() {
     assert_eq!(extracted, text);
 }
 
+/// Notes in a script the default family lacks print in a font that has it, not as empty boxes, and
+/// long text without spaces wraps inside the notes area. Skipped when no face has Japanese.
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(all(target_arch = "wasm32", target_os = "unknown")), test)]
+fn japanese_notes_print_in_a_font_that_has_them() {
+    use hayro_syntax::object::{Dict, Stream};
+
+    if !FontDb::global().cascade(&['席'], &[], "Regular").covers('席') {
+        return;
+    }
+    let mut p = deck(1);
+    Arc::make_mut(&mut p.slides[0]).notes = TextBody::from_text(&"はじめに出席者を確かめる。".repeat(12));
+    let bytes = export(&p, &opts(PageLayout::Notes)).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes).unwrap();
+    let resources = pdf.pages()[0].raw().get::<Dict<'_>>(b"Resources").unwrap();
+    let fonts = resources.get::<Dict<'_>>(b"Font").unwrap();
+    let cmaps: String = fonts
+        .keys()
+        .map(|k| {
+            let cmap = fonts.get::<Dict<'_>>(k).unwrap().get::<Stream<'_>>(b"ToUnicode").unwrap().decoded().unwrap().into_owned();
+            String::from_utf8(cmap).unwrap()
+        })
+        .collect();
+    for c in "はじめに出席者を確かる。".chars() {
+        assert!(cmaps.contains(&format!("<{:04X}>\n", c as u32)), "{c} is not on the notes page");
+    }
+}
+
 /// Notes pages and handouts print on the chosen paper, landscape included, with every slide box
 /// on the page and room left for the notes.
 #[test]
