@@ -1860,7 +1860,7 @@ fn transitions(app: &mut SlideApp, ui: &mut Ui) {
                     ui.separator();
                     let has = cur.as_ref().is_some_and(|t| t.sound.is_some());
                     let mut lp = cur.as_ref().is_some_and(|t| t.sound_loop);
-                    if ui.add_enabled(has, egui::Checkbox::new(&mut lp, tl!("Loop Until Next Sound"))).changed() {
+                    if ui.add_enabled_ui(has, |ui| crate::widgets::checkbox(ui, &mut lp, tl!("Loop Until Next Sound"))).inner.changed() {
                         run(app, "transition.sound", json!({"loop": lp}));
                     }
                 });
@@ -1876,14 +1876,14 @@ fn transitions(app: &mut SlideApp, ui: &mut Ui) {
             });
             ui.horizontal(|ui| {
                 let mut click = cur.as_ref().is_none_or(|t| t.advance_on_click);
-                if ui.checkbox(&mut click, tl!("On Mouse Click")).changed() {
+                if crate::widgets::checkbox(ui, &mut click, tl!("On Mouse Click")).changed() {
                     run(app, "transition.timing", json!({"onClick": click}));
                 }
             });
             ui.horizontal(|ui| {
                 let after = cur.as_ref().and_then(|t| t.advance_after_ms);
                 let mut on = after.is_some();
-                if ui.checkbox(&mut on, tl!("After:")).changed() {
+                if crate::widgets::checkbox(ui, &mut on, tl!("After:")).changed() {
                     run(app, "transition.timing", json!({"after": if on { json!(after.unwrap_or(0)) } else { Value::Null }}));
                 }
                 if let Some(v) = widgets::spinner(ui, "tafter", after.unwrap_or(0) as f64 / 1000.0, 1.0, "", 46.0) {
@@ -2257,15 +2257,15 @@ fn slide_show(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         rows(ui, |ui| {
             let mut use_t = app.session.active().is_none_or(|d| d.doc.show.use_timings);
-            if ui.checkbox(&mut use_t, tl!("Use Timings")).changed() {
+            if crate::widgets::checkbox(ui, &mut use_t, tl!("Use Timings")).changed() {
                 run(app, "show.setup", json!({"useTimings": use_t}));
             }
             let mut narr = app.session.active().is_none_or(|d| !d.doc.show.without_narration);
-            if ui.checkbox(&mut narr, tl!("Play Narrations")).changed() {
+            if crate::widgets::checkbox(ui, &mut narr, tl!("Play Narrations")).changed() {
                 run(app, "show.setup", json!({"noNarration": !narr}));
             }
             let mut mc = app.session.active().is_none_or(|d| d.doc.show.show_media_controls);
-            if ui.checkbox(&mut mc, tl!("Show Media Controls")).changed() {
+            if crate::widgets::checkbox(ui, &mut mc, tl!("Show Media Controls")).changed() {
                 run(app, "show.setup", json!({"showMediaControls": mc}));
             }
         });
@@ -2388,16 +2388,17 @@ fn view(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         rows(ui, |ui| {
             let mut r = app.ui.ruler;
-            if ui.checkbox(&mut r, tl!("Ruler")).changed() {
+            if crate::widgets::checkbox(ui, &mut r, tl!("Ruler")).changed() {
                 app.ui.ruler = r;
             }
             let mut g = app.ui.gridlines;
-            if ui.checkbox(&mut g, tl!("Gridlines")).changed() {
+            if crate::widgets::checkbox(ui, &mut g, tl!("Gridlines")).changed() {
                 app.ui.gridlines = g;
             }
             let mut gd = app.ui.guides;
-            if ui.checkbox(&mut gd, tl!("Guides")).changed() {
-                app.ui.guides = gd;
+            if crate::widgets::checkbox(ui, &mut gd, tl!("Guides")).changed() {
+                // The command also adds the two centre guides to a presentation without any
+                let _ = app.run("view.guides", json!({"on": gd}));
             }
         });
         if big_button(ui, Icon::Gridlines, "Grid\nOptions", true).clicked() {
@@ -2864,43 +2865,53 @@ fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
     let after_gallery = ui.cursor().min.x;
     group(ui, |ui| {
         let sc = scheme(app);
-        let (m, a) = color_split(ui, Icon::QuickStyles, "Picture Border", Color32::BLACK, true);
-        if m.clicked() {
-            run(app, "shape.line", json!({"color": "#000000", "width": 1.0}));
-        }
-        widgets::color_popup(&a).show(|ui| {
-            if let Some(c) = widgets::color_grid(ui, &sc, Some("No Outline")) {
-                match c {
-                    Some(c) => run(app, "shape.line", json!({"color": cref_param(&c)})),
-                    None => run(app, "shape.line", json!({"none": true})),
-                }
+        // Stacked as in PowerPoint: big buttons here would push Crop off a 1100 wide window
+        rows(ui, |ui| {
+            let (m, a) = small_button_ex(ui, Icon::ShapeOutline, "Picture Border", true, false, true);
+            if m.clicked() {
+                run(app, "shape.line", json!({"color": "#000000", "width": 1.0}));
             }
-            ui.separator();
-            ui.menu_button(tl!("Weight"), |ui| {
-                for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
-                    if ui.button(crate::i18n::t(&(format!("{w} pt")))).clicked() {
-                        run(app, "shape.line", json!({"width": w}));
+            if let Some(a) = a {
+                widgets::color_popup(&a).show(|ui| {
+                    if let Some(c) = widgets::color_grid(ui, &sc, Some("No Outline")) {
+                        match c {
+                            Some(c) => run(app, "shape.line", json!({"color": cref_param(&c)})),
+                            None => run(app, "shape.line", json!({"none": true})),
+                        }
                     }
-                }
-            });
-            ui.menu_button(tl!("Dashes"), |ui| {
-                for (l, d) in [
-                    ("Solid", "solid"),
-                    ("Round Dot", "sysDot"),
-                    ("Square Dot", "sysDash"),
-                    ("Dash", "dash"),
-                    ("Dash Dot", "dashDot"),
-                    ("Long Dash", "lgDash"),
-                ] {
-                    if ui.button(crate::i18n::t(l)).clicked() {
-                        run(app, "shape.line", json!({"dash": d}));
-                    }
-                }
-            });
+                    ui.separator();
+                    ui.menu_button(tl!("Weight"), |ui| {
+                        for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
+                            if ui.button(crate::i18n::t(&(format!("{w} pt")))).clicked() {
+                                run(app, "shape.line", json!({"width": w}));
+                            }
+                        }
+                    });
+                    ui.menu_button(tl!("Dashes"), |ui| {
+                        for (l, d) in [
+                            ("Solid", "solid"),
+                            ("Round Dot", "sysDot"),
+                            ("Square Dot", "sysDash"),
+                            ("Dash", "dash"),
+                            ("Dash Dot", "dashDot"),
+                            ("Long Dash", "lgDash"),
+                        ] {
+                            if ui.button(crate::i18n::t(l)).clicked() {
+                                run(app, "shape.line", json!({"dash": d}));
+                            }
+                        }
+                    });
+                });
+            }
+            let (label, arrow) = small_button_ex(ui, Icon::ShapeEffects, "Picture Effects", enabled(app, "shape.effects"), false, true);
+            if let Some(arrow) = arrow {
+                // The label has no action of its own, so it opens the menu like the arrow
+                egui::Popup::menu(&label.union(arrow)).show(|ui| effects_menu(app, ui));
+            }
+            if ui.small_button(tl!("Reset Style")).on_hover_text(tl!("Remove the picture style")).clicked() {
+                run(app, "picture.style", json!({"style": "none"}));
+            }
         });
-        if ui.small_button(tl!("Reset Style")).on_hover_text(tl!("Remove the picture style")).clicked() {
-            run(app, "picture.style", json!({"style": "none"}));
-        }
         big(app, ui, Icon::AltText, "Alt\nText", "app.dialog", json!({"id": "altText"}));
     });
     arrange_group(app, ui);
@@ -2934,31 +2945,31 @@ fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             let flags = tbl.as_ref().map(|t| (t.first_row, t.last_row, t.band_row, t.first_col, t.last_col, t.band_col)).unwrap_or_default();
             ui.horizontal(|ui| {
                 let mut a = flags.0;
-                if ui.checkbox(&mut a, tl!("Header Row")).changed() {
+                if crate::widgets::checkbox(ui, &mut a, tl!("Header Row")).changed() {
                     run(app, "table.options", json!({"headerRow": a}));
                 }
                 let mut d = flags.3;
-                if ui.checkbox(&mut d, tl!("First Column")).changed() {
+                if crate::widgets::checkbox(ui, &mut d, tl!("First Column")).changed() {
                     run(app, "table.options", json!({"firstColumn": d}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut b = flags.1;
-                if ui.checkbox(&mut b, tl!("Total Row")).changed() {
+                if crate::widgets::checkbox(ui, &mut b, tl!("Total Row")).changed() {
                     run(app, "table.options", json!({"totalRow": b}));
                 }
                 let mut e = flags.4;
-                if ui.checkbox(&mut e, tl!("Last Column")).changed() {
+                if crate::widgets::checkbox(ui, &mut e, tl!("Last Column")).changed() {
                     run(app, "table.options", json!({"lastColumn": e}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut c = flags.2;
-                if ui.checkbox(&mut c, tl!("Banded Rows")).changed() {
+                if crate::widgets::checkbox(ui, &mut c, tl!("Banded Rows")).changed() {
                     run(app, "table.options", json!({"bandedRows": c}));
                 }
                 let mut f = flags.5;
-                if ui.checkbox(&mut f, tl!("Banded Columns")).changed() {
+                if crate::widgets::checkbox(ui, &mut f, tl!("Banded Columns")).changed() {
                     run(app, "table.options", json!({"bandedColumns": f}));
                 }
             });
@@ -3040,7 +3051,7 @@ fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             ui.menu_button(tl!("Pen Weight"), |ui| {
                 for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
                     let cur = app.table_pen.get("width").and_then(Value::as_f64) == Some(w);
-                    if ui.radio(cur, crate::i18n::t(&(format!("{w} pt")))).clicked() {
+                    if crate::widgets::radio(ui, cur, crate::i18n::t(&(format!("{w} pt")))).clicked() {
                         app.table_pen["width"] = json!(w);
                     }
                 }
@@ -3048,7 +3059,7 @@ fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             ui.menu_button(tl!("Pen Style"), |ui| {
                 for (l, d) in [("Solid", "solid"), ("Dash", "dash"), ("Dot", "sysDot"), ("Dash Dot", "dashDot"), ("Long Dash", "lgDash")] {
                     let cur = app.table_pen.get("dash").and_then(Value::as_str).unwrap_or("solid") == d;
-                    if ui.radio(cur, crate::i18n::t(l)).clicked() {
+                    if crate::widgets::radio(ui, cur, crate::i18n::t(l)).clicked() {
                         app.table_pen["dash"] = json!(d);
                     }
                 }
@@ -3496,29 +3507,29 @@ fn playback(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         rows(ui, |ui| {
             let mut auto = m.as_ref().is_some_and(|x| x.autoplay);
-            if ui.checkbox(&mut auto, tl!("Start Automatically")).changed() {
+            if crate::widgets::checkbox(ui, &mut auto, tl!("Start Automatically")).changed() {
                 run(app, "media.options", json!({"autoplay": auto}));
             }
             let mut across = m.as_ref().is_some_and(|x| x.play_across_slides);
-            if ui.checkbox(&mut across, tl!("Play Across Slides")).changed() {
+            if crate::widgets::checkbox(ui, &mut across, tl!("Play Across Slides")).changed() {
                 run(app, "media.options", json!({"acrossSlides": across}));
             }
             let mut lp = m.as_ref().is_some_and(|x| x.loop_play);
-            if ui.checkbox(&mut lp, tl!("Loop until Stopped")).changed() {
+            if crate::widgets::checkbox(ui, &mut lp, tl!("Loop until Stopped")).changed() {
                 run(app, "media.options", json!({"loop": lp}));
             }
         });
         rows(ui, |ui| {
             let mut hide = m.as_ref().is_some_and(|x| x.hide_while_not_playing);
-            if ui.checkbox(&mut hide, tl!("Hide During Show")).changed() {
+            if crate::widgets::checkbox(ui, &mut hide, tl!("Hide During Show")).changed() {
                 run(app, "media.options", json!({"hide": hide}));
             }
             let mut rw = m.as_ref().is_some_and(|x| x.rewind);
-            if ui.checkbox(&mut rw, tl!("Rewind after Playing")).changed() {
+            if crate::widgets::checkbox(ui, &mut rw, tl!("Rewind after Playing")).changed() {
                 run(app, "media.options", json!({"rewind": rw}));
             }
             let mut fs = m.as_ref().is_some_and(|x| x.full_screen);
-            if ui.checkbox(&mut fs, tl!("Play Full Screen")).changed() {
+            if crate::widgets::checkbox(ui, &mut fs, tl!("Play Full Screen")).changed() {
                 run(app, "media.options", json!({"fullScreen": fs}));
             }
         });
@@ -3558,15 +3569,15 @@ fn slide_master(app: &mut SlideApp, ui: &mut Ui) {
         rows(ui, |ui| {
             let (preserve, title, footers) = master_checks(app);
             let mut on = preserve;
-            if ui.checkbox(&mut on, tl!("Preserve")).changed() {
+            if crate::widgets::checkbox(ui, &mut on, tl!("Preserve")).changed() {
                 run(app, "master.preserve", json!({"preserve": on}));
             }
             let mut on = title;
-            if ui.checkbox(&mut on, tl!("Title")).changed() {
+            if crate::widgets::checkbox(ui, &mut on, tl!("Title")).changed() {
                 run(app, "master.placeholders", json!({"title": on}));
             }
             let mut on = footers;
-            if ui.checkbox(&mut on, tl!("Footers")).changed() {
+            if crate::widgets::checkbox(ui, &mut on, tl!("Footers")).changed() {
                 run(app, "master.placeholders", json!({"footers": on}));
             }
         });
@@ -3618,7 +3629,7 @@ fn notes_master(app: &mut SlideApp, ui: &mut Ui) {
             rows(ui, |ui| {
                 for (label, key, k) in col {
                     let mut on = shown(app, k);
-                    if ui.checkbox(&mut on, crate::i18n::t(label)).changed() {
+                    if crate::widgets::checkbox(ui, &mut on, crate::i18n::t(label)).changed() {
                         run(app, "notes.placeholders", json!({ key: on }));
                     }
                 }
@@ -3662,7 +3673,7 @@ fn handout_master(app: &mut SlideApp, ui: &mut Ui) {
                 ("Page Number", "pageNumber", PhType::SlideNum),
             ] {
                 let mut on = shown(app, k);
-                if ui.checkbox(&mut on, crate::i18n::t(label)).changed() {
+                if crate::widgets::checkbox(ui, &mut on, crate::i18n::t(label)).changed() {
                     run(app, "handout.placeholders", json!({ key: on }));
                 }
             }
@@ -3896,7 +3907,7 @@ fn zoom_menu(app: &mut SlideApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
         for (i, label) in items.iter().enumerate() {
             let mut on = picked.contains(&i);
-            if ui.checkbox(&mut on, crate::i18n::t(label)).changed() {
+            if crate::widgets::checkbox(ui, &mut on, crate::i18n::t(label)).changed() {
                 if on {
                     picked.push(i);
                 } else {
@@ -3928,8 +3939,8 @@ fn compress_menu(app: &mut SlideApp, ui: &mut Ui) {
     let id = egui::Id::new("compress_pictures_opts");
     let (mut ppi, mut only_selected, mut delete_cropped): (u32, bool, bool) = ui.data_mut(|d| d.get_temp(id).unwrap_or((220, true, true)));
     ui.label(egui::RichText::new(tl!("Compression options")).strong());
-    ui.checkbox(&mut only_selected, tl!("Apply only to this picture"));
-    ui.checkbox(&mut delete_cropped, tl!("Delete cropped areas of pictures"));
+    crate::widgets::checkbox(ui, &mut only_selected, tl!("Apply only to this picture"));
+    crate::widgets::checkbox(ui, &mut delete_cropped, tl!("Delete cropped areas of pictures"));
     ui.separator();
     ui.label(egui::RichText::new(tl!("Resolution")).strong());
     for (v, label) in [
@@ -3938,7 +3949,7 @@ fn compress_menu(app: &mut SlideApp, ui: &mut Ui) {
         (150, "Web (150 ppi): good for web pages and projectors"),
         (96, "E-mail (96 ppi): minimise document size for sharing"),
     ] {
-        ui.radio_value(&mut ppi, v, crate::i18n::t(label));
+        crate::widgets::radio_value(ui, &mut ppi, v, crate::i18n::t(label));
     }
     ui.data_mut(|d| d.insert_temp(id, (ppi, only_selected, delete_cropped)));
     ui.separator();

@@ -1099,7 +1099,7 @@ fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
             if let Some((path, index)) = app.session.tool.edit_vertex {
                 let cur = deckcraft_engine::cmd::points::kind_of(&sh, path, index);
                 for (l, k) in [("Smooth Point", "smooth"), ("Straight Point", "straight"), ("Corner Point", "corner")] {
-                    if ui.radio(cur == Some(k), crate::i18n::t(l)).clicked() {
+                    if crate::widgets::radio(ui, cur == Some(k), crate::i18n::t(l)).clicked() {
                         let _ = app.run("shape.pointType", json!({"path": path, "index": index, "type": k}));
                         ui.close();
                     }
@@ -1298,7 +1298,7 @@ fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
             });
             ui.menu_button(tl!("Grid and Guides"), |ui| {
                 let mut on = app.ui.guides;
-                if ui.checkbox(&mut on, tl!("Guides")).clicked() {
+                if crate::widgets::checkbox(ui, &mut on, tl!("Guides")).clicked() {
                     let _ = app.run("view.guides", json!({"on": on}));
                 }
                 for (label, vertical) in [("Add Vertical Guide", true), ("Add Horizontal Guide", false)] {

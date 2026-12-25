@@ -187,6 +187,34 @@ pub fn check_item(ui: &mut Ui, label: &str, enabled: bool, on: bool) -> Response
     resp
 }
 
+/// Draw `add` with outlined boxes and circles: the theme's widgets have no outline, so an unchecked
+/// check box or radio button would be white on the white ribbon and dialogs.
+fn outlined<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let stroke = Stroke::new(1.0, Tokens::get(ui.ctx()).text_faint);
+    let saved = ui.visuals().widgets.clone();
+    let w = &mut ui.visuals_mut().widgets;
+    for v in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+        v.bg_stroke = stroke;
+        // The theme's radius of 5 makes a 14-pixel check box look like a radio button
+        v.corner_radius = CornerRadius::same(3);
+    }
+    let out = add(ui);
+    ui.visuals_mut().widgets = saved;
+    out
+}
+
+pub fn checkbox<'a>(ui: &mut Ui, on: &'a mut bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    outlined(ui, |ui| ui.checkbox(on, label))
+}
+
+pub fn radio<'a>(ui: &mut Ui, on: bool, label: impl egui::IntoAtoms<'a>) -> Response {
+    outlined(ui, |ui| ui.radio(on, label))
+}
+
+pub fn radio_value<'a, T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, label: impl egui::IntoAtoms<'a>) -> Response {
+    outlined(ui, |ui| ui.radio_value(current, value, label))
+}
+
 /// A square icon toggle (B, I, U, alignment…).
 pub fn icon_toggle(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, on: bool) -> Response {
     let tip = crate::i18n::t(tip);

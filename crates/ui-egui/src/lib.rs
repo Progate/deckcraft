@@ -97,6 +97,8 @@ enum FilePurpose {
     Picture,
     Audio,
     Video,
+    /// Slides from Outline: a Word document or text whose outline becomes slides.
+    Outline,
     /// Change Picture: the picture replaces the selected one (`picture.change`).
     ChangePicture,
     /// A drop, or any other purpose: decide from the name and bytes.
@@ -148,6 +150,7 @@ fn purpose_of(purpose: &str) -> FilePurpose {
         "picture" => FilePurpose::Picture,
         "audio" => FilePurpose::Audio,
         "video" => FilePurpose::Video,
+        "outline" => FilePurpose::Outline,
         _ => FilePurpose::Infer,
     }
 }
@@ -160,12 +163,16 @@ fn is_presentation_name(lower: &str) -> bool {
         || lower.ends_with(".ppsx")
 }
 
+fn is_outline_name(lower: &str) -> bool {
+    lower.ends_with(".txt") || lower.ends_with(".md") || lower.ends_with(".docx")
+}
+
 /// File → Open keeps the requested operation: a presentation opens, an outline becomes slides.
 fn open_command(name: &str) -> Option<&'static str> {
     let lower = name.to_ascii_lowercase();
     if is_presentation_name(&lower) {
         Some("file.openBytes")
-    } else if lower.ends_with(".txt") || lower.ends_with(".md") {
+    } else if is_outline_name(&lower) {
         Some("slide.fromOutline")
     } else {
         None
@@ -186,7 +193,7 @@ fn infer_command(name: &str, bytes: &[u8]) -> Option<&'static str> {
         Some("insert.audio")
     } else if ct.starts_with("video/") {
         Some("insert.video")
-    } else if lower.ends_with(".txt") || lower.ends_with(".md") {
+    } else if is_outline_name(&lower) {
         Some("slide.fromOutline")
     } else {
         None
@@ -199,6 +206,7 @@ fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'stati
         FilePurpose::Audio => Some("insert.audio"),
         FilePurpose::Video => Some("insert.video"),
         FilePurpose::ChangePicture => deckcraft_engine::cmd::insert::content_type(name, bytes).starts_with("image/").then_some("picture.change"),
+        FilePurpose::Outline => is_outline_name(&name.to_ascii_lowercase()).then_some("slide.fromOutline"),
         FilePurpose::Open => open_command(name),
         FilePurpose::Infer => infer_command(name, bytes),
     };
@@ -416,6 +424,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("app.changePictureDialog", "Change Picture…", None, "{}"),
     ("app.insertAudioDialog", "Audio from File…", None, "{}"),
     ("app.reuseSlidesDialog", "Reuse Slides…", None, "{keepFormatting?: bool}"),
+    ("app.outlineFileDialog", "Slides from Outline File…", None, "{}"),
     ("app.insertVideoDialog", "Video from File…", None, "{}"),
     ("app.saveAsDialog", "Save As…", None, "{}"),
     ("app.autosave", "AutoSave", None, "{on?: bool}"),
@@ -1106,6 +1115,7 @@ impl SlideApp {
             "app.changePictureDialog" => self.pick_and_insert("picture", "picture.change"),
             "app.insertAudioDialog" => self.pick_and_insert("audio", "insert.audio"),
             "app.reuseSlidesDialog" => self.pick_and_reuse(p.get("keepFormatting").and_then(Value::as_bool).unwrap_or(false)),
+            "app.outlineFileDialog" => self.pick_and_insert("outline", "slide.fromOutline"),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
             "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
             "app.autosave" => {
@@ -1555,11 +1565,7 @@ impl SlideApp {
                 return;
             }
         };
-        let params = if cmd == "slide.fromOutline" {
-            json!({"text": String::from_utf8_lossy(bytes), "markdown": name.to_ascii_lowercase().ends_with(".md")})
-        } else {
-            json!({"name": name, "data": deckcraft_engine::cmd::base64_encode(bytes)})
-        };
+        let params = json!({"name": name, "data": deckcraft_engine::cmd::base64_encode(bytes)});
         let result = if cmd == "file.openBytes" || self.viewing_target(&req.target) {
             self.session.execute(cmd, &params).map(|_| ()).map_err(|e| e.to_string())
         } else {
@@ -1568,6 +1574,8 @@ impl SlideApp {
         match result {
             Err(e) if cmd == "file.openBytes" => self.notify(e),
             Err(e) => self.set_status(e),
+            // The dialog stayed open while the host read the picked file
+            Ok(()) if cmd == "slide.fromOutline" && self.dialog.as_ref().is_some_and(|d| d.id == "outline") => self.dialog = None,
             Ok(()) => {}
         }
         self.drain_requests();
@@ -1578,7 +1586,14 @@ impl SlideApp {
     fn execute_on_target(&mut self, target: &FileTarget, name: &str, cmd: &str, params: &Value) -> Result<(), String> {
         let FileTarget::Document { doc, place } = target else {
             self.session.execute("file.new", &json!({})).map_err(|e| e.to_string())?;
-            return self.session.execute(cmd, params).map(|_| ()).map_err(|e| e.to_string());
+            let made = self.session.active_index();
+            return self.session.execute(cmd, params).map(|_| ()).map_err(|e| {
+                // A file that can't be read must not leave the presentation made for it
+                if let Some(i) = made {
+                    self.session.close_document(i);
+                }
+                e.to_string()
+            });
         };
         let Some(idx) = self.session.documents().iter().position(|d| d.uid == *doc) else {
             return Err(format!("{name} was not applied: the presentation it was chosen for is closed"));
@@ -2217,6 +2232,8 @@ mod eyedropper_tests;
 mod huge_deck_tests;
 #[cfg(test)]
 mod ime_tests;
+#[cfg(test)]
+mod outline_tests;
 #[cfg(test)]
 mod replacefonts_tests;
 #[cfg(test)]

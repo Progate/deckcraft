@@ -941,6 +941,7 @@
 	Inner	内側
 	Insert	挿入
 	Insert All	すべて挿入
+	Insert from File…	ファイルから挿入…
 	Insert Hyperlink	ハイパーリンクの挿入
 	Insert Picture	図の挿入
 	Insert picture from file…	ファイルから図を挿入…
@@ -1314,6 +1315,7 @@
 	Picture Border	図の枠線
 	Picture Caption List	画像キャプション リスト
 	Picture Format	図の形式
+	Picture Effects	図の効果
 	Picture from File…	このデバイス…
 	Picture layout	図のレイアウト
 	Picture or texture fill	塗りつぶし (図またはテクスチャ)
@@ -1662,6 +1664,7 @@
 	Slides	スライド
 	Slides (e.g. 1,3,5):	スライド (例: 1,3,5):
 	Slides from Outline	アウトラインからスライド
+	Slides from Outline File…	アウトラインのファイルからスライド…
 	Slides from Outline…	アウトラインからスライド…
 	Slides Per\nPage: {}	1 ページあたりの\nスライド数: {}
 	Slides sized for:	スライドのサイズ指定:
@@ -1960,6 +1963,7 @@
 	With	直前の動作と同時
 	With Previous	直前の動作と同時
 	With:	修正後の文字列:
+	Word document, text or Markdown	Word 文書・テキスト・Markdown
 	WordArt	ワードアート
 	WordArt style {}	ワードアートのスタイル {}
 	WordArt Styles	ワードアートのスタイル

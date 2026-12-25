@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Slides from Outline…",
             ["Insert", "Slides From"],
             None,
-            "{text, markdown?: bool (headings are slides, list items bullets)}",
+            "{text | path | data: base64 + name, markdown?: bool (headings are slides, list items bullets)}: `.docx` uses the document's headings, `.md` is Markdown, anything else plain text",
             has_doc,
             from_outline
         ),
@@ -615,12 +615,43 @@ fn section_move(s: &mut Session, p: &Value) -> Result<Value> {
     ok()
 }
 
+enum Outline {
+    Text {
+        text: String,
+        markdown: bool,
+    },
+    /// A Word document's headings.
+    Levels(Vec<(u8, String)>),
+}
+
+/// The outline in the file `p` names. A Word document is told by its bytes too, so a renamed one works.
+fn read_outline(p: &Value, markdown: Option<bool>) -> Result<Outline> {
+    let (name, bytes) = super::insert::media_bytes(p, "slide.fromOutline")?;
+    if deckcraft_pptx::sniff(&bytes) || name.to_ascii_lowercase().ends_with(".docx") {
+        let lines = deckcraft_pptx::docx_outline(&bytes).map_err(|e| bad("slide.fromOutline", format!("{name}: {e}")))?;
+        if lines.is_empty() {
+            return Err(bad("slide.fromOutline", format!("{name} has no text to make slides from")));
+        }
+        return Ok(Outline::Levels(lines));
+    }
+    let markdown = markdown.unwrap_or_else(|| name.to_ascii_lowercase().ends_with(".md"));
+    Ok(Outline::Text { text: String::from_utf8_lossy(&bytes).into_owned(), markdown })
+}
+
 fn from_outline(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = str_param(p, "text").unwrap_or("").to_string();
-    let markdown = bool_param(p, "markdown").unwrap_or(false);
+    let markdown = bool_param(p, "markdown");
+    let outline = match str_param(p, "text") {
+        Some(t) => Outline::Text { text: t.to_string(), markdown: markdown.unwrap_or(false) },
+        None if p.get("path").is_none() && p.get("data").is_none() => Outline::Text { text: String::new(), markdown: false },
+        None => read_outline(p, markdown)?,
+    };
     s.edit(|doc, sel| {
         let before = doc.slides.len();
-        let n = if markdown { deckcraft_format::markdown_to_slides(doc, &text) } else { deckcraft_format::outline_to_slides(doc, &text) };
+        let n = match outline {
+            Outline::Levels(lines) => deckcraft_format::outline_levels_to_slides(doc, lines),
+            Outline::Text { text, markdown: true } => deckcraft_format::markdown_to_slides(doc, &text),
+            Outline::Text { text, .. } => deckcraft_format::outline_to_slides(doc, &text),
+        };
         // both append; move them after the current slide.
         let at = (sel.slide + 1).min(before);
         let new: Vec<_> = doc.slides.drain(before..).collect();

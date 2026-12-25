@@ -209,7 +209,7 @@ fn alt_text_starts_decorative(decorative: impl IntoIterator<Item = bool>) -> boo
 
 fn check(ui: &mut Ui, d: &mut Dialog, label: &str, key: &str, default: bool) -> bool {
     let mut v = d.get(key, if default { "1" } else { "0" }) == "1";
-    ui.checkbox(&mut v, crate::i18n::t(label));
+    crate::widgets::checkbox(ui, &mut v, crate::i18n::t(label));
     d.fields.insert(key.into(), if v { "1".into() } else { "0".into() });
     v
 }
@@ -374,7 +374,7 @@ fn inspect_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 let key = format!("on.{kind}");
                 let mut on = d.get(&key, "1") == "1";
                 ui.vertical(|ui| {
-                    ui.checkbox(&mut on, egui::RichText::new(tl!(label)).strong());
+                    crate::widgets::checkbox(ui, &mut on, egui::RichText::new(tl!(label)).strong());
                     ui.label(egui::RichText::new(tl!(detail)).small());
                 });
                 d.fields.insert(key, if on { "1".into() } else { "0".into() });
@@ -1199,12 +1199,12 @@ fn zoom_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let mut mode = d.get("mode", "percent");
     let mut percent = d.get("percent", "100");
     ui.label(tl!("Zoom to"));
-    if ui.radio(mode == "fit", tl!("Fit")).clicked() {
+    if crate::widgets::radio(ui, mode == "fit", tl!("Fit")).clicked() {
         mode = "fit".into();
     }
     for pct in ZOOM_PRESETS {
         let on = mode == "percent" && percent == pct.to_string();
-        if ui.radio(on, crate::i18n::t(&(format!("{pct}%")))).clicked() {
+        if crate::widgets::radio(ui, on, crate::i18n::t(&(format!("{pct}%")))).clicked() {
             mode = "percent".into();
             percent = pct.to_string();
         }
@@ -1324,8 +1324,8 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let (w, h) = (num(d, "w", cur.width / crate::units::pt_per_unit()), num(d, "h", cur.height / crate::units::pt_per_unit()));
             ui.horizontal(|ui| {
                 ui.label(tl!("Orientation:"));
-                let portrait = ui.radio(h > w, tl!("Portrait")).clicked();
-                let landscape = ui.radio(w >= h, tl!("Landscape")).clicked();
+                let portrait = crate::widgets::radio(ui, h > w, tl!("Portrait")).clicked();
+                let landscape = crate::widgets::radio(ui, w >= h, tl!("Landscape")).clicked();
                 // Picking the other orientation swaps the width and height fields.
                 if portrait && w > h || landscape && h > w {
                     d.fields.insert("w".into(), format!("{h:.2}"));
@@ -1472,7 +1472,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ("Browsed by an individual (window)", "browsed"),
                 ("Browsed at a kiosk (full screen)", "kiosk"),
             ] {
-                if ui.radio(ty == v, crate::i18n::t(l)).clicked() {
+                if crate::widgets::radio(ui, ty == v, crate::i18n::t(l)).clicked() {
                     d.fields.insert("type".into(), v.into());
                 }
             }
@@ -1726,13 +1726,13 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let kind = d.get("kind", cur_kind);
             let hyperlink = !matches!(kind.as_str(), "none" | "program" | "playMedia");
             let pick = |d: &mut Dialog, ui: &mut Ui, k: &str, l: &str| {
-                if ui.radio(d.get("kind", cur_kind) == k, crate::i18n::t(l)).clicked() {
+                if crate::widgets::radio(ui, d.get("kind", cur_kind) == k, crate::i18n::t(l)).clicked() {
                     d.fields.insert("kind".into(), k.into());
                 }
             };
             pick(d, ui, "none", "None");
             ui.horizontal(|ui| {
-                if ui.radio(hyperlink, tl!("Hyperlink to:")).clicked() && !hyperlink {
+                if crate::widgets::radio(ui, hyperlink, tl!("Hyperlink to:")).clicked() && !hyperlink {
                     d.fields.insert("kind".into(), "next".into());
                 }
                 let targets = [
@@ -1838,11 +1838,23 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let mut v = d.get("text", "");
             ui.add(egui::TextEdit::multiline(&mut v).desired_rows(10).desired_width(380.0).code_editor());
             d.fields.insert("text".into(), v.clone());
+            // PowerPoint's command goes straight to a file; here a pasted outline works too, so
+            // the file is a button above OK
+            let file = ui.button(tl!("Insert from File…")).on_hover_text(tl!("Word document, text or Markdown")).clicked();
             let (ok, cancel) = buttons(ui, "Insert");
-            if ok {
-                run(app, "slide.fromOutline", json!({"text": v}));
+            if file {
+                // Enter on the focused button is also OK's key: the file wins, and the typed
+                // outline stays unless slides came from the file
+                let slides = |app: &SlideApp| app.session.active().map(|d| d.doc.slides.len());
+                let before = slides(app);
+                let _ = app.run("app.outlineFileDialog", json!({}));
+                slides(app) != before || cancel
+            } else {
+                if ok {
+                    run(app, "slide.fromOutline", json!({"text": v}));
+                }
+                ok || cancel
             }
-            ok || cancel
         }
         "renameSection" | "renameShape" | "renameLayout" => {
             let cur = d.params.get("name").and_then(Value::as_str).unwrap_or("").to_string();
@@ -1873,7 +1885,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ("Outline (.txt)", "outline"),
                 ("Animated GIF (.gif)", "gif"),
             ] {
-                if ui.radio(fmt == f, crate::i18n::t(l)).clicked() {
+                if crate::widgets::radio(ui, fmt == f, crate::i18n::t(l)).clicked() {
                     d.fields.insert("fmt".into(), f.into());
                 }
             }
@@ -1911,7 +1923,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         });
                 });
                 let mut hidden = d.get("pdfHidden", "false") == "true";
-                if ui.checkbox(&mut hidden, tl!("Include hidden slides")).changed() {
+                if crate::widgets::checkbox(ui, &mut hidden, tl!("Include hidden slides")).changed() {
                     d.fields.insert("pdfHidden".into(), hidden.to_string());
                 }
             }
@@ -1919,8 +1931,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             if png {
                 ui.add_space(4.0);
                 let mut clear = d.get("pngTransparent", "false") == "true";
-                if ui
-                    .checkbox(&mut clear, tl!("Transparent background"))
+                if crate::widgets::checkbox(ui, &mut clear, tl!("Transparent background"))
                     .on_hover_text(tl!("Leave the slide background out: only what is on the slide is drawn"))
                     .changed()
                 {
@@ -2063,7 +2074,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.label(tl!("As:"));
             for (id, label) in OPTS {
                 let ok = has_shapes || matches!(id, "destinationTheme" | "text");
-                ui.add_enabled_ui(ok, |ui| ui.radio_value(&mut cur, id.to_string(), crate::i18n::t(label)));
+                ui.add_enabled_ui(ok, |ui| crate::widgets::radio_value(ui, &mut cur, id.to_string(), crate::i18n::t(label)));
             }
             d.fields.insert("as".into(), cur.clone());
             let (ok, cancel) = buttons(ui, "OK");
@@ -2267,7 +2278,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             });
             ui.add_space(4.0);
             ui.label(egui::RichText::new(tl!("Spelling is checked for languages marked (dictionary).")).small().weak());
-            if ui.checkbox(&mut no_proof, tl!("Do not check spelling or grammar")).changed() {
+            if crate::widgets::checkbox(ui, &mut no_proof, tl!("Do not check spelling or grammar")).changed() {
                 d.fields.insert("noProof".into(), if no_proof { "1".into() } else { String::new() });
             }
             let (ok, cancel) = buttons(ui, "OK");
@@ -2500,13 +2511,13 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         "autocorrect" => {
             let pr = &mut app.session.prefs;
-            ui.checkbox(&mut pr.ac_two_initials, tl!("Correct TWo INitial CApitals"));
-            ui.checkbox(&mut pr.ac_sentence_caps, tl!("Capitalize first letter of sentences"));
-            ui.checkbox(&mut pr.ac_days, tl!("Capitalize names of days"));
-            ui.checkbox(&mut pr.ac_caps_lock, tl!("Correct accidental use of cAPS LOCK key"));
-            ui.checkbox(&mut pr.ac_fractions, tl!("Replace fractions (1/2) with fraction characters (½)"));
-            ui.checkbox(&mut pr.ac_ordinals, tl!("Ordinals (1st) with superscript"));
-            ui.checkbox(&mut pr.autocorrect, tl!("Replace text as you type"));
+            crate::widgets::checkbox(ui, &mut pr.ac_two_initials, tl!("Correct TWo INitial CApitals"));
+            crate::widgets::checkbox(ui, &mut pr.ac_sentence_caps, tl!("Capitalize first letter of sentences"));
+            crate::widgets::checkbox(ui, &mut pr.ac_days, tl!("Capitalize names of days"));
+            crate::widgets::checkbox(ui, &mut pr.ac_caps_lock, tl!("Correct accidental use of cAPS LOCK key"));
+            crate::widgets::checkbox(ui, &mut pr.ac_fractions, tl!("Replace fractions (1/2) with fraction characters (½)"));
+            crate::widgets::checkbox(ui, &mut pr.ac_ordinals, tl!("Ordinals (1st) with superscript"));
+            crate::widgets::checkbox(ui, &mut pr.autocorrect, tl!("Replace text as you type"));
             ui.add_space(4.0);
             let mut from = d.get("from", "");
             let mut to = d.get("to", "");
@@ -2550,7 +2561,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             ui.label(egui::RichText::new(tl!("General")).font(theme::bold(13.0)));
             let mut dark = app.ui.brightness == theme::Brightness::Dark;
-            if ui.checkbox(&mut dark, tl!("Dark appearance")).changed() {
+            if crate::widgets::checkbox(ui, &mut dark, tl!("Dark appearance")).changed() {
                 let _ = app.run("view.dark", json!({"on": dark}));
             }
             // While the pointer holds the slider its value only waits in the dialog: applying it
@@ -2570,11 +2581,11 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 d.fields.remove("uiScale");
             }
             ui.label(egui::RichText::new(tl!("Editing")).font(theme::bold(13.0)));
-            ui.checkbox(&mut app.session.prefs.smart_guides, tl!("Show smart guides"));
-            ui.checkbox(&mut app.session.prefs.snap_to_grid, tl!("Snap objects to grid"));
-            ui.checkbox(&mut app.session.prefs.smart_quotes, tl!("Replace straight quotes with smart quotes"));
+            crate::widgets::checkbox(ui, &mut app.session.prefs.smart_guides, tl!("Show smart guides"));
+            crate::widgets::checkbox(ui, &mut app.session.prefs.snap_to_grid, tl!("Snap objects to grid"));
+            crate::widgets::checkbox(ui, &mut app.session.prefs.smart_quotes, tl!("Replace straight quotes with smart quotes"));
             ui.horizontal(|ui| {
-                ui.checkbox(&mut app.session.prefs.autocorrect, tl!("AutoCorrect as you type"));
+                crate::widgets::checkbox(ui, &mut app.session.prefs.autocorrect, tl!("AutoCorrect as you type"));
                 if ui.button(tl!("AutoCorrect Options…")).clicked() {
                     *d = Dialog::new("autocorrect");
                 }
@@ -3571,7 +3582,7 @@ fn tabs_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.horizontal(|ui| {
         ui.label(tl!("Alignment:"));
         for (k, label) in TAB_KINDS {
-            if ui.radio(cur == k, crate::i18n::t(label)).clicked() {
+            if crate::widgets::radio(ui, cur == k, crate::i18n::t(label)).clicked() {
                 d.fields.insert("newalign".into(), k.into());
             }
         }
