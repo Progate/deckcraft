@@ -206,3 +206,25 @@ fn modern_only_package_imports() {
     assert!(b[0].resolved);
     assert_eq!((b[0].x, b[0].y), (90.0, 45.0), "modern positions are EMU");
 }
+
+/// Every prefix a comment part uses is declared: a namespace-aware reader must be able to open it.
+#[test]
+fn comment_parts_are_namespace_well_formed() {
+    use quick_xml::events::Event;
+    use quick_xml::name::ResolveResult;
+
+    let bytes = deckcraft_pptx::export(&deck()).expect("export");
+    for name in ["ppt/comments/modernComment1.xml", "ppt/comments/comment1.xml", "ppt/authors.xml", "ppt/commentAuthors.xml"] {
+        let xml = part(&bytes, name);
+        let mut r = quick_xml::NsReader::from_str(&xml);
+        loop {
+            match r.read_resolved_event().expect("xml") {
+                (_, Event::Eof) => break,
+                (ns, Event::Start(e) | Event::Empty(e)) => {
+                    assert!(matches!(ns, ResolveResult::Bound(_)), "{name}: {:?} has no namespace\n{xml}", e.name());
+                }
+                _ => {}
+            }
+        }
+    }
+}
