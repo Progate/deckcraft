@@ -1687,6 +1687,34 @@ fn slides_from_a_word_document() {
 }
 
 #[test]
+fn outline_slides_use_another_layout_when_title_and_content_is_gone() {
+    use deckcraft_model::LayoutType;
+    let keep = |s: &mut crate::Session, ok: fn(LayoutType) -> bool| {
+        s.edit(|doc, _| {
+            for m in &mut doc.masters {
+                std::sync::Arc::make_mut(m).layouts.retain(|l| ok(l.kind));
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    let outline = json!({"text": MD_OUTLINE, "markdown": true});
+    let mut s = session();
+    keep(&mut s, |k| k != LayoutType::TitleAndContent);
+    s.execute("slide.fromOutline", &outline).unwrap();
+    let doc = &s.doc().unwrap().doc;
+    assert_eq!(outline_of(doc)[1..], md_expected()[..]);
+    // Two Content rather than Section Header, whose text box is small and has no bullets
+    assert_eq!(doc.layout(doc.slides[1].layout).unwrap().1.kind, LayoutType::TwoContent);
+    // Nowhere to put the bullets: an error that says why, not a success without slides
+    let mut s = session();
+    keep(&mut s, |k| matches!(k, LayoutType::Title | LayoutType::TitleOnly | LayoutType::Blank));
+    let err = s.execute("slide.fromOutline", &outline).unwrap_err().to_string();
+    assert!(err.contains("title and a text placeholder"), "{err}");
+    assert_eq!(s.doc().unwrap().doc.slides.len(), 1);
+}
+
+#[test]
 fn plain_outlines_are_unchanged() {
     // .txt keeps the indentation format, and so does a .md without headings
     let indented = "Intro\n\tPoint one\n\t\tSub point\nSecond\n\tMore\n";

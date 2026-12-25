@@ -14,7 +14,7 @@ use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
 
 use deckcraft_model::text::{Paragraph, TextBody};
-use deckcraft_model::{LayoutType, Presentation, ShapeKind, defaults};
+use deckcraft_model::{LayoutId, LayoutType, PhType, Presentation, Shape, ShapeKind, defaults};
 
 pub const MIMETYPE: &str = "application/vnd.storyteller.deckcraft+zip";
 /// Files written before the SlideCraft → DeckCraft rename (`.slidecraft`) are still read.
@@ -283,17 +283,39 @@ pub fn sane_slide_size(s: deckcraft_model::Size) -> deckcraft_model::Size {
 /// Slides read from an outline: each title with its body paragraphs (level 0–8, text).
 type OutlineSlides = Vec<(String, Vec<(u8, String)>)>;
 
-/// Append a Title and Content slide per outline entry; the number made.
+fn place_of(shapes: &[Shape], ok: fn(PhType) -> bool) -> Option<usize> {
+    shapes.iter().position(|s| s.ph_type().is_some_and(ok))
+}
+
+/// The placeholders an outline fills: the title, and the first content or else text placeholder.
+fn outline_places(shapes: &[Shape]) -> Option<(usize, usize)> {
+    let body = place_of(shapes, |k| k == PhType::Obj).or_else(|| place_of(shapes, |k| k == PhType::Body));
+    Some((place_of(shapes, PhType::is_title)?, body?))
+}
+
+/// The layout for slides made from an outline: the first master's Title and Content, or else the
+/// first layout of any master with a title and a content placeholder, then with a title and a text
+/// one (the small unbulleted box of Section Header). None when no layout can hold both.
+pub fn outline_layout(p: &Presentation) -> Option<LayoutId> {
+    let layouts = || p.masters.iter().flat_map(|m| &m.layouts).filter(|l| outline_places(&l.shapes).is_some());
+    defaults::layout_of_kind(p, LayoutType::TitleAndContent)
+        .filter(|id| layouts().any(|l| l.id == *id))
+        .or_else(|| layouts().find(|l| place_of(&l.shapes, |k| k == PhType::Obj).is_some()).map(|l| l.id))
+        .or_else(|| layouts().next().map(|l| l.id))
+}
+
+/// Append a slide per outline entry on [`outline_layout`]; the number made.
 fn add_outline_slides(p: &mut Presentation, slides: OutlineSlides) -> usize {
-    let Some(lay) = defaults::layout_of_kind(p, LayoutType::TitleAndContent) else { return 0 };
+    let Some(lay) = outline_layout(p) else { return 0 };
     let mut made = 0;
     for (title, body) in slides {
         // An exhausted id space makes no new slides: what fit is kept (#407).
         let Some(mut s) = defaults::new_slide(p, lay) else { break };
-        if let Some(t) = s.shapes.first_mut() {
+        let Some((t, b)) = outline_places(&s.shapes) else { break };
+        if let Some(t) = s.shapes.get_mut(t) {
             t.text = Some(TextBody::from_text(&title));
         }
-        if let Some(b) = s.shapes.get_mut(1) {
+        if let Some(b) = s.shapes.get_mut(b) {
             for (level, line) in body {
                 let tb = b.text.get_or_insert_with(TextBody::default);
                 let mut para = Paragraph::new(&line);

@@ -638,6 +638,8 @@ fn read_outline(p: &Value, markdown: Option<bool>) -> Result<Outline> {
     Ok(Outline::Text { text: String::from_utf8_lossy(&bytes).into_owned(), markdown })
 }
 
+const NO_OUTLINE_LAYOUT: &str = "no layout in this presentation has both a title and a text placeholder";
+
 fn from_outline(s: &mut Session, p: &Value) -> Result<Value> {
     let markdown = bool_param(p, "markdown");
     let outline = match str_param(p, "text") {
@@ -646,6 +648,9 @@ fn from_outline(s: &mut Session, p: &Value) -> Result<Value> {
         None => read_outline(p, markdown)?,
     };
     s.edit(|doc, sel| {
+        if deckcraft_format::outline_layout(doc).is_none() {
+            return Err(bad("slide.fromOutline", NO_OUTLINE_LAYOUT));
+        }
         let before = doc.slides.len();
         let n = match outline {
             Outline::Levels(lines) => deckcraft_format::outline_levels_to_slides(doc, lines),
